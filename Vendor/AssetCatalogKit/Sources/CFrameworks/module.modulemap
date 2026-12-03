@@ -1,0 +1,4 @@
+module CoreUIBridge {
+    header "CoreUI/CoreUI.h"
+    export *
+}

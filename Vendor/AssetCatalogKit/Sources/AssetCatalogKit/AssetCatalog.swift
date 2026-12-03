@@ -1,0 +1,582 @@
+//
+//  AssetCatalogKit
+//
+//  A trimmed, hardened fork of the asset-catalog parts of Santander
+//  (https://github.com/SerenaKit/Santander, MIT) and SantanderWrappers
+//  (https://github.com/SerenaKit/SantanderWrappers, MIT).
+//  CoreUI private-framework declarations follow the same MIT-licensed headers.
+//
+
+import Foundation
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
+
+import CoreUIBridge
+
+// MARK: - Availability
+
+/// Runtime availability of the private CoreUI surface this kit relies on.
+public enum CoreUIKit {
+    public static var isAvailable: Bool {
+        NSClassFromString("CUICatalog") != nil
+            && NSClassFromString("CUIMutableCommonAssetStorage") != nil
+            && NSClassFromString("CSIGenerator") != nil
+            && NSClassFromString("CSIBitmapWrapper") != nil
+    }
+
+    /// (label, available) pairs used by the in-app diagnostics screen.
+    public static var diagnostics: [(String, Bool)] {
+        let checks: [(String, String)] = [
+            ("CUICatalog", "CUICatalog"),
+            ("CUIMutableCommonAssetStorage", "CUIMutableCommonAssetStorage"),
+            ("CUICommonAssetStorage", "CUICommonAssetStorage"),
+            ("CSIGenerator", "CSIGenerator"),
+            ("CSIBitmapWrapper", "CSIBitmapWrapper"),
+            ("CUIThemeRendition", "CUIThemeRendition"),
+            ("CUINamedLookup", "CUINamedLookup"),
+            ("CUIRenditionKey", "CUIRenditionKey"),
+            ("CUIStructuredThemeStore", "CUIStructuredThemeStore")
+        ]
+        var out = checks.map { ($0.0, NSClassFromString($0.1) != nil) }
+        out.append(("CSIGenerator(canvasSize:sliceCount:layout:)",
+                    class_responds(CSIGenerator.self, "initWithCanvasSize:sliceCount:layout:")))
+        out.append(("CUIMutableCommonAssetStorage(path:forWriting:)",
+                    class_responds(CUIMutableCommonAssetStorage.self, "initWithPath:forWriting:")))
+        out.append(("CUICatalog(url:)",
+                    class_responds(CUICatalog.self, "initWithURL:error:")))
+        out.append(("writeToDisk(compact:)",
+                    class_responds(CUIMutableCommonAssetStorage.self, "writeToDiskAndCompact:")))
+        return out
+    }
+
+    private static func class_responds(_ cls: AnyClass, _ selector: String) -> Bool {
+        cls.instancesRespond(to: NSSelectorFromString(selector))
+    }
+}
+
+// MARK: - Errors
+
+public enum AssetCatalogError: LocalizedError {
+    case coreUINotAvailable
+    case unableToOpenCatalog(URL)
+    case unableToOpenCatalogForWriting(URL)
+    case unableToWriteCatalog(URL)
+    case itemNotFoundInStorage
+    case failedToBuildRendition(String)
+    case failedToEncodeImage(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .coreUINotAvailable:
+            return "此设备上的 CoreUI 私有接口不可用"
+        case .unableToOpenCatalog(let url):
+            return "无法打开资源目录 \(url.lastPathComponent)"
+        case .unableToOpenCatalogForWriting(let url):
+            return "无法以写入方式打开 \(url.lastPathComponent)"
+        case .unableToWriteCatalog(let url):
+            return "无法写回 \(url.lastPathComponent)"
+        case .itemNotFoundInStorage:
+            return "在文件里找不到这个资源"
+        case .failedToBuildRendition(let detail):
+            return "生成资源失败：\(detail)"
+        case .failedToEncodeImage(let detail):
+            return "图片编码失败：\(detail)"
+        }
+    }
+}
+
+public struct StringError: LocalizedError {
+    public let message: String
+    public init(_ message: String) { self.message = message }
+    public var errorDescription: String? { message }
+}
+
+// MARK: - Rendition
+
+/// One rendition (image / icon / colour / PDF / raw blob) inside a `.car` file.
+public final class Rendition {
+    public let cuiRend: CUIThemeRendition
+    public let namedLookup: CUINamedLookup
+    public let type: RenditionType
+    public let name: String
+    public let identity: String
+    /// The .car this rendition was read from (set while loading a catalog).
+    public internal(set) var catalogFileURL: URL?
+
+    private var cachedImage: CGImage?
+    private var didAttemptImage = false
+
+    public init(_ namedLookup: CUINamedLookup, catalogFileURL: URL? = nil) {
+        self.catalogFileURL = catalogFileURL
+        let rendition = namedLookup.rendition
+        self.cuiRend = rendition
+        self.namedLookup = namedLookup
+        self.type = RenditionType(namedLookup: namedLookup)
+        self.name = type == .icon ? rendition.name() : namedLookup.name
+
+        let element = namedLookup.key.themeElement
+        let part = namedLookup.key.themePart
+        let scale = Int(rendition.scale() * 100)
+        self.identity = "\(namedLookup.name)|\(element)|\(part)|\(scale)|\(type.rawValue)"
+    }
+
+    /// Decoded image, or nil for non-image renditions. Result is cached per rendition.
+    public var image: CGImage? {
+        if didAttemptImage { return cachedImage }
+        didAttemptImage = true
+        cachedImage = Self.decodeImage(cuiRend, type: type)
+        return cachedImage
+    }
+
+    private static func decodeImage(_ rendition: CUIThemeRendition, type: RenditionType) -> CGImage? {
+        if let image = rendition.uncroppedImage()?.takeUnretainedValue() {
+            return image
+        }
+        switch type {
+        case .pdf:
+            return rendition.createImageFromPDFRendition(withScale: 2)?.takeUnretainedValue()
+        default:
+            return nil
+        }
+    }
+
+    public var pixelSize: CGSize {
+        if let image { return CGSize(width: image.width, height: image.height) }
+        let size = cuiRend.unslicedSize()
+        let scale = max(cuiRend.scale(), 1)
+        return CGSize(width: size.width * scale, height: size.height * scale)
+    }
+
+    public var pointSize: CGSize { cuiRend.unslicedSize() }
+
+    public var scaleDescription: String {
+        let scale = cuiRend.scale()
+        return scale == floor(scale) ? "\(Int(scale))x" : String(format: "%.1fx", scale)
+    }
+
+    public var byteSize: Int { cuiRend.srcData?.count ?? 0 }
+
+    public var idiom: String {
+        RenditionIdiom(namedLookup.key)?.description ?? "通用"
+    }
+
+    public var appearance: String {
+        RenditionAppearance(namedLookup.key)?.description ?? "任意"
+    }
+
+    public var gamut: String {
+        guard let g = RenditionGamut(namedLookup.key) else { return "sRGB" }
+        return g.description
+    }
+
+    public var element: Int { Int(namedLookup.key.themeElement) }
+    public var part: Int { Int(namedLookup.key.themePart) }
+
+    public var isEditable: Bool { type.isEditable }
+
+    public var representation: Representation? { Representation(self) }
+
+    public enum Representation {
+        case color(CGColor)
+        case image(CGImage)
+        case rawData(Data)
+
+        public init?(_ rendition: Rendition) {
+            if let color = rendition.cuiRend.cgColor()?.takeUnretainedValue() {
+                self = .color(color)
+            } else if let image = rendition.image {
+                self = .image(image)
+            } else if let data = rendition.cuiRend.data() {
+                self = .rawData(data)
+            } else {
+                return nil
+            }
+        }
+    }
+}
+
+public enum RenditionIdiom: CustomStringConvertible {
+    case universal, iphone, ipad, tv, watch, carPlay, macCatalyst, marketing
+
+    public init?(_ key: CUIRenditionKey) {
+        if key.themeSubtype == 32401 { self = .macCatalyst; return }
+        switch key.themeIdiom {
+        case 0: self = .universal
+        case 1: self = .iphone
+        case 2: self = .ipad
+        case 3: self = .tv
+        case 4: self = .carPlay
+        case 5: self = .watch
+        case 6: self = .marketing
+        default: return nil
+        }
+    }
+
+    public var description: String {
+        switch self {
+        case .universal: return "通用"
+        case .iphone: return "iPhone"
+        case .ipad: return "iPad"
+        case .tv: return "Apple TV"
+        case .watch: return "Apple Watch"
+        case .carPlay: return "CarPlay"
+        case .macCatalyst: return "Mac Catalyst"
+        case .marketing: return "营销图"
+        }
+    }
+}
+
+public enum RenditionAppearance: CustomStringConvertible {
+    case any, dark, highContrast, highContrastDark, light, highContrastLight
+
+    public init?(_ key: CUIRenditionKey) {
+        switch key.themeAppearance {
+        case 0: self = .any
+        case 1: self = .dark
+        case 2: self = .highContrast
+        case 3: self = .highContrastDark
+        case 4: self = .light
+        case 5: self = .highContrastLight
+        default: return nil
+        }
+    }
+
+    public var description: String {
+        switch self {
+        case .any: return "任意"
+        case .dark: return "深色"
+        case .highContrast: return "高对比度"
+        case .highContrastDark: return "深色 · 高对比度"
+        case .light: return "浅色"
+        case .highContrastLight: return "浅色 · 高对比度"
+        }
+    }
+}
+
+public enum RenditionGamut: CustomStringConvertible {
+    case sRGB, p3
+
+    public init?(_ key: CUIRenditionKey) {
+        switch key.themeDisplayGamut {
+        case 0: self = .sRGB
+        case 1: self = .p3
+        default: return nil
+        }
+    }
+
+    public var description: String {
+        switch self {
+        case .sRGB: return "sRGB"
+        case .p3: return "Display P3"
+        }
+    }
+}
+
+// MARK: - Rendition type
+
+public enum RenditionType: Int, CaseIterable, Hashable, Codable {
+    case image, icon, imageSet, multiSizeImageSet
+    case pdf, color, svg, rawData, unknown
+
+    public init(namedLookup: CUINamedLookup) {
+        let className = NSStringFromClass(namedLookup.rendition.classForCoder)
+        switch className {
+        case "_CUIRawPixelRendition":
+            self = .image
+        case "_CUIThemePixelRendition", "_CUIInternalLinkRendition":
+            let key = namedLookup.key
+            switch key.themeElement {
+            case 85 where key.themePart == 220:
+                self = .icon
+            case 9:
+                self = .imageSet
+            default:
+                self = .image
+            }
+        case "_CUIThemePDFRendition":
+            self = .pdf
+        case "_CUIThemeColorRendition":
+            self = .color
+        case "_CUIThemeSVGRendition":
+            self = .svg
+        case "_CUIThemeMultisizeImageSetRendition":
+            self = .multiSizeImageSet
+        case "_CUIRawDataRendition":
+            self = .rawData
+        default:
+            self = .unknown
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .image: return "图片"
+        case .icon: return "图标"
+        case .imageSet: return "图片集"
+        case .multiSizeImageSet: return "多尺寸图片集"
+        case .pdf: return "PDF"
+        case .color: return "颜色"
+        case .svg: return "SVG 矢量图"
+        case .rawData: return "原始数据"
+        case .unknown: return "其他"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .image: return "photo"
+        case .icon: return "app.badge"
+        case .imageSet: return "square.grid.2x2"
+        case .multiSizeImageSet: return "square.grid.3x3"
+        case .pdf: return "doc.richtext"
+        case .color: return "paintpalette"
+        case .svg: return "scribble.variable"
+        case .rawData: return "shippingbox"
+        case .unknown: return "questionmark.square.dashed"
+        }
+    }
+
+    /// Types we can rewrite inside the .car.
+    public var isEditable: Bool {
+        switch self {
+        case .image, .icon: return true
+        default: return false
+        }
+    }
+}
+
+// MARK: - Catalog
+
+public struct CatalogSection {
+    public let type: RenditionType
+    public let items: [Rendition]
+
+    public init(type: RenditionType, items: [Rendition]) {
+        self.type = type
+        self.items = items
+    }
+}
+
+public final class AssetCatalog {
+    public let fileURL: URL
+    public let cuiCatalog: CUICatalog
+    public let sections: [CatalogSection]
+    public let allRenditions: [Rendition]
+
+    public init(fileURL: URL) throws {
+        guard CoreUIKit.isAvailable else { throw AssetCatalogError.coreUINotAvailable }
+        self.fileURL = fileURL
+        do {
+            self.cuiCatalog = try CUICatalog(url: fileURL)
+        } catch {
+            throw AssetCatalogError.unableToOpenCatalog(fileURL)
+        }
+        self.sections = cuiCatalog.renditionSections(fileURL: fileURL)
+        self.allRenditions = sections.flatMap(\.items)
+    }
+
+    public var amountPerType: [(RenditionType, Int)] {
+        sections.map { ($0.type, $0.items.count) }
+    }
+
+    /// Writes every image rendition of the catalog into `directory` as PNG.
+    @discardableResult
+    public func extractAll(to directory: URL, progress: ((Int, Int) -> Void)? = nil) throws -> Int {
+        let images = allRenditions.filter { $0.type == .image || $0.type == .icon }
+        var written = 0
+        var index = 0
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for rendition in images {
+            index += 1
+            progress?(index, images.count)
+            guard let cgImage = rendition.image else { continue }
+            var filename = rendition.name.replacingOccurrences(of: "/", with: "_")
+            if filename.isEmpty { filename = "rendition-\(index)" }
+            let url = uniqueURL(in: directory, name: filename, ext: "png")
+            guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                continue
+            }
+            CGImageDestinationAddImage(dest, cgImage, nil)
+            if CGImageDestinationFinalize(dest) { written += 1 }
+        }
+        return written
+    }
+
+    private func uniqueURL(in directory: URL, name: String, ext: String) -> URL {
+        var candidate = directory.appendingPathComponent(name).appendingPathExtension(ext)
+        var counter = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = directory.appendingPathComponent("\(name)-\(counter)").appendingPathExtension(ext)
+            counter += 1
+        }
+        return candidate
+    }
+}
+
+// MARK: - Editing
+
+public extension AssetCatalog {
+    /// Replaces an image/icon rendition with a new image, writing back to `destinationURL`.
+    func replace(_ rendition: Rendition, with newImage: CGImage, at destinationURL: URL) throws {
+        let keyStore = try mutableStorage(for: destinationURL)
+        let themeStore = cuiCatalog.themeStore
+        guard let originalKey = rendition.renditionKeyList(),
+              let keyData = themeStore.convertRenditionKey(toKeyData: originalKey) else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
+        try Self.writeImageRendition(rendition, image: newImage, carKey: keyData, themeStore: themeStore, into: keyStore)
+        guard keyStore.writeToDisk(compact: true) else {
+            throw AssetCatalogError.unableToWriteCatalog(destinationURL)
+        }
+    }
+
+    /// Removes a rendition, writing back to `destinationURL`.
+    func remove(_ rendition: Rendition, at destinationURL: URL) throws {
+        let keyStore = try mutableStorage(for: destinationURL)
+        let themeStore = cuiCatalog.themeStore
+        guard let originalKey = rendition.renditionKeyList(),
+              let keyData = themeStore.convertRenditionKey(toKeyData: originalKey) else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
+        keyStore.removeAsset(forKey: keyData)
+        guard keyStore.writeToDisk(compact: true) else {
+            throw AssetCatalogError.unableToWriteCatalog(destinationURL)
+        }
+    }
+
+    private func mutableStorage(for url: URL) throws -> CUIMutableCommonAssetStorage {
+        guard let storage = CUIMutableCommonAssetStorage(path: url.path, forWriting: true) else {
+            throw AssetCatalogError.unableToOpenCatalogForWriting(url)
+        }
+        return storage
+    }
+
+    private static func writeImageRendition(
+        _ item: Rendition,
+        image newImage: CGImage,
+        carKey: Data,
+        themeStore: CUIStructuredThemeStore,
+        into storage: CUIMutableCommonAssetStorage
+    ) throws {
+        var rendition = item.cuiRend
+
+        let isInternalLink: Bool = rendition.isInternalLink()
+        let linkRect: CGRect = rendition._destinationFrame()
+        guard let originalTokens = item.renditionKeyList() else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
+        var keyList = originalTokens
+        if let linkedTokens = rendition.linkingToRendition()?.keyList() {
+            keyList = linkedTokens
+        }
+
+        guard var keyData = themeStore.convertRenditionKey(toKeyData: keyList) else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
+        if isInternalLink {
+            let linkedKeyList = rendition.linkingToRendition()?.keyList()
+            if let linkedKeyList, let converted = themeStore.convertRenditionKey(toKeyData: linkedKeyList) {
+                keyData = converted
+            }
+            if let data = storage.asset(forKey: keyData) {
+                if CUIThemeRendition.instancesRespond(to: NSSelectorFromString("initWithCSIData:forKey:version:")) {
+                    if let rebuilt = CUIThemeRendition(csiData: data, forKey: keyList, version: 0) {
+                        rendition = rebuilt
+                    }
+                } else {
+                    rendition = CUIThemeRendition(csiData: data, forKey: keyList)
+                }
+            }
+        }
+
+        let unslicedSize = rendition.unslicedSize()
+        guard unslicedSize.width > 0, unslicedSize.height > 0 else {
+            throw AssetCatalogError.failedToBuildRendition("资源尺寸为 0")
+        }
+        let renditionLayout = rendition.type == 0
+            ? Int16(truncatingIfNeeded: rendition.subtype)
+            : Int16(truncatingIfNeeded: rendition.type)
+
+        guard let generator = CSIGenerator(canvasSize: unslicedSize, sliceCount: 1, layout: renditionLayout) else {
+            throw AssetCatalogError.failedToBuildRendition("CSIGenerator 初始化失败")
+        }
+        guard let wrapper = CSIBitmapWrapper(pixelWidth: UInt32(unslicedSize.width),
+                                            pixelHeight: UInt32(unslicedSize.height)) else {
+            throw AssetCatalogError.failedToBuildRendition("CSIBitmapWrapper 初始化失败")
+        }
+        guard let contextPointer = wrapper.bitmapContext() else {
+            throw AssetCatalogError.failedToBuildRendition("无法取得位图上下文")
+        }
+
+        let context = Unmanaged<CGContext>.fromOpaque(UnsafeRawPointer(contextPointer)).takeUnretainedValue()
+        if isInternalLink {
+            if let existing = rendition.unslicedImage()?.takeUnretainedValue() {
+                context.draw(existing, in: CGRect(origin: .zero, size: unslicedSize))
+            }
+            context.clear(linkRect.insetBy(dx: -2, dy: -2))
+            context.draw(newImage, in: linkRect)
+        } else {
+            context.draw(newImage, in: CGRect(origin: .zero, size: unslicedSize))
+        }
+
+        generator.addBitmap(wrapper)
+        generator.addSliceRect(rendition._destinationFrame())
+        generator.prepareToEdit(forRendition: rendition)
+
+        guard let csi = generator.csiRepresentation(withCompression: true) else {
+            throw AssetCatalogError.failedToBuildRendition("CSI 数据生成失败")
+        }
+        guard storage.setAsset(csi, forKey: carKey) else {
+            throw AssetCatalogError.unableToWriteCatalog(item.catalogFileURL ?? URL(fileURLWithPath: "/unknown.car"))
+        }
+    }
+}
+
+// MARK: - CUICatalog helpers
+
+public extension Rendition {
+    /// The rendition key token list this rendition is stored under.
+    func renditionKeyList() -> UnsafePointer<renditionkeytoken>? {
+        namedLookup.key.keyList()
+    }
+}
+
+public extension CUICatalog {
+    /// Every named lookup in the catalog, grouped by rendition type and sorted.
+    func renditionSections(fileURL: URL) -> [CatalogSection] {
+        var grouped: [RenditionType: [Rendition]] = [:]
+        enumerateNamedLookups { lookup in
+            let rendition = Rendition(lookup, catalogFileURL: fileURL)
+            grouped[rendition.type, default: []].append(rendition)
+        }
+        return grouped
+            .map { CatalogSection(type: $0.key, items: $0.value.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) }
+            .sorted { lhs, rhs in
+                let order = RenditionType.allCases
+                let l = order.firstIndex(of: lhs.type) ?? 99
+                let r = order.firstIndex(of: rhs.type) ?? 99
+                if l == r { return lhs.items.count > rhs.items.count }
+                return l < r
+            }
+    }
+
+    internal var themeStore: CUIStructuredThemeStore { _themeStore() }
+}
+
+// MARK: - CSIGenerator convenience
+
+private extension CSIGenerator {
+    func prepareToEdit(forRendition rendition: CUIThemeRendition) {
+        name = rendition.name()
+        blendMode = rendition.blendMode
+        colorSpaceID = Int16(truncatingIfNeeded: rendition.colorSpaceID())
+        exifOrientation = Int32(rendition.exifOrientation)
+        opacity = rendition.opacity
+        scaleFactor = UInt32(rendition.scale())
+        templateRenderingMode = rendition.templateRenderingMode()
+        utiType = rendition.utiType()
+        isVectorBased = rendition.isVectorBased()
+        excludedFromContrastFilter = false
+    }
+}

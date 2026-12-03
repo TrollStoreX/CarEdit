@@ -1,0 +1,137 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+  workflow_dispatch:
+    inputs:
+      xcode:
+        description: 使用的 Xcode 版本（留空则自动挑最新的 26.x）
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Intel 池几乎不用排队；Apple 芯片池经常 15 分钟拿不到机器。
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+
+    steps:
+      - name: 取代码
+        uses: actions/checkout@v4
+
+      - name: 选择 Xcode
+        id: xcode
+        run: |
+          set -euo pipefail
+          echo "已安装的 Xcode："
+          ls -d /Applications/Xcode*.app || true
+          WANT="${{ github.event.inputs.xcode }}"
+          CANDIDATES="$WANT 26.5 26.4.1 26.3 26.2 26.1.1 26.0.1"
+          for v in $CANDIDATES; do
+            [ -z "$v" ] && continue
+            if [ -d "/Applications/Xcode_$v.app" ]; then
+              echo "DEVELOPER_DIR=/Applications/Xcode_$v.app/Contents/Developer" >> "$GITHUB_ENV"
+              echo "picked=$v" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "没有找到列出的 Xcode，退回默认版本"
+          echo "picked=default" >> "$GITHUB_OUTPUT"
+
+      - name: 环境信息
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          swift --version || true
+
+      - name: 安装 XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen version
+
+      - name: 生成工程
+        run: xcodegen generate
+
+      - name: 编译
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild archive \
+            -project CarEdit.xcodeproj \
+            -scheme CarEdit \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/CarEdit.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            2>&1 | tee build/build.log | tail -n 40
+          # 让失败时也能看到错误
+          if grep -qE '(^|[^A-Za-z])(error|fatal error):' build/build.log; then
+            echo "--- 错误汇总 ---"
+            grep -nE '(^|[^A-Za-z])(error|fatal error):' build/build.log | head -n 40
+            exit 1
+          fi
+
+      - name: 打包 IPA
+        run: |
+          set -euo pipefail
+          APP="build/CarEdit.xcarchive/Products/Applications/CarEdit.app"
+          test -d "$APP"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/CarEdit.app
+          rm -rf build/Payload/CarEdit.app/_CodeSignature
+          # Ad-hoc 签名：给 AltStore / SideStore / ESign 之类的工具有个干净的底包
+          codesign --force --sign - --timestamp=none build/Payload/CarEdit.app || true
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/Payload/CarEdit.app/Info.plist)
+          BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' build/Payload/CarEdit.app/Info.plist)
+          SDK=$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' build/Payload/CarEdit.app/Info.plist || echo unknown)
+          NAME="CarEdit-${VERSION}-${BUILD}.ipa"
+          (cd build && zip -qry "$NAME" Payload)
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "SDK=$SDK" >> "$GITHUB_ENV"
+          shasum -a 256 "build/$NAME"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarEdit-ipa
+          path: build/*.ipa
+          if-no-files-found: error
+
+      - name: 失败时上传日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build/build.log
+          if-no-files-found: ignore
+
+      - name: 发布 Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}-${{ github.run_number }}
+          name: CarEdit ${{ env.VERSION }} (${{ env.SDK }})
+          body: |
+            CarEdit ${{ env.VERSION }} — .car 资源目录编辑器
+
+            - 构建：GitHub Actions / Xcode 26 系列
+            - SDK：${{ env.SDK }}
+            - IPA 未使用开发者证书签名（ad-hoc），请用自己的工具重签后安装。
+          files: build/*.ipa

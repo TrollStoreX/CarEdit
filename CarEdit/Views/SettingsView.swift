@@ -1,0 +1,171 @@
+import SwiftUI
+import AssetCatalogKit
+
+struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var toast: String?
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let build = info?["CFBundleVersion"] as? String ?? "1"
+        return "\(short) (\(build))"
+    }
+
+    private var sdk: String {
+        Bundle.main.infoDictionary?["DTSDKName"] as? String ?? "—"
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AuroraBackground()
+                ScrollView {
+                    VStack(spacing: 14) {
+                        aboutCard
+                        diagnosticsCard
+                        usageCard
+                        licenseCard
+                        Text("Made for sideloading · 不收集任何数据")
+                            .font(.system(size: 11, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.32))
+                            .padding(.top, 4)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+                .scrollIndicators(.hidden)
+            }
+            .navigationTitle("关于与诊断")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .toast($toast)
+        }
+    }
+
+    private var aboutCard: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Theme.accentGradient)
+                    .frame(width: 76, height: 76)
+                    .shadow(color: Theme.accentDeep.opacity(0.5), radius: 18, y: 8)
+                Image(systemName: "square.stack.3d.up.fill")
+                    .font(.system(size: 32, weight: .regular))
+                    .foregroundStyle(.white)
+            }
+            VStack(spacing: 3) {
+                Text("CarEdit")
+                    .font(.system(size: 21, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                Text("版本 \(version) · \(sdk)")
+                    .font(.system(size: 12, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+            Text("iOS 上的 .car 资源目录编辑器：查看、预览、替换图标并直接保存。")
+                .font(.system(size: 12, weight: .regular, design: .rounded))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white.opacity(0.55))
+                .padding(.horizontal, 12)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 20)
+        .glassPanel(cornerRadius: 24)
+        .cardStroke(24)
+    }
+
+    private var diagnosticsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionTitleRow(title: "CoreUI 接口诊断", systemImage: "stethoscope")
+                Spacer()
+                Text(CoreUIKit.isAvailable ? "可用" : "不可用")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(CoreUIKit.isAvailable ? Theme.mint : Color.red.opacity(0.9))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.white.opacity(0.07)))
+            }
+
+            VStack(spacing: 0) {
+                ForEach(Array(CoreUIKit.diagnostics.enumerated()), id: \.offset) { entry in
+                    let item = entry.element
+                    HStack(spacing: 8) {
+                        Image(systemName: item.1 ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(item.1 ? Theme.mint : Color.red.opacity(0.85))
+                        Text(item.0)
+                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.72))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 6)
+                    if entry.offset != CoreUIKit.diagnostics.count - 1 {
+                        Divider().overlay(Color.white.opacity(0.06))
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.white.opacity(0.04))
+            )
+
+            Text("这些是 iOS 自带的 CoreUI 私有接口。替换「图标 / 图片」类资源需要 CSIGenerator 与 CUIMutableCommonAssetStorage。")
+                .font(.system(size: 10.5, design: .rounded))
+                .foregroundStyle(.white.opacity(0.4))
+                .lineSpacing(2)
+        }
+        .padding(16)
+        .glassPanel(cornerRadius: 22)
+        .cardStroke(22)
+    }
+
+    private var usageCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitleRow(title: "怎么用", systemImage: "sparkles")
+            tip("1", "从文件 App 导入 .car，或直接 AirDrop 给 CarEdit。")
+            tip("2", "点开文件浏览全部资源，支持搜索与按类型筛选。")
+            tip("3", "点开任一图标 / 图片，用相册里的新图替换，自动写回 .car。")
+            tip("4", "右上角「分享」把改好的 .car 导出，交给签名工具重签或交给其他 App。")
+        }
+        .padding(16)
+        .glassPanel(cornerRadius: 22)
+        .cardStroke(22)
+    }
+
+    private func tip(_ index: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Text(index)
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 17, height: 17)
+                .background(Circle().fill(Theme.accent.opacity(0.16)))
+            Text(text)
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(.white.opacity(0.62))
+                .lineSpacing(2)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var licenseCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitleRow(title: "开源许可", systemImage: "doc.text")
+            Text("资源目录的解析与写入逻辑基于 Santander 与 SantanderWrappers（MIT License，© Serena）。CoreUI 私有接口声明来自同一 MIT 授权项目。")
+                .font(.system(size: 11, design: .rounded))
+                .foregroundStyle(.white.opacity(0.45))
+                .lineSpacing(3)
+        }
+        .padding(16)
+        .glassPanel(cornerRadius: 22)
+        .cardStroke(22)
+    }
+}

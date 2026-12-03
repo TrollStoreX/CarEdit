@@ -1,0 +1,487 @@
+import SwiftUI
+import UIKit
+import AssetCatalogKit
+
+struct RenditionSelection: Identifiable {
+    let id = UUID()
+    let rendition: Rendition
+}
+
+struct CatalogBrowserView: View {
+    let document: CarDocument
+
+    @State private var catalog: AssetCatalog?
+    @State private var sections: [CatalogSection] = []
+    @State private var isLoading = true
+    @State private var loadError: String?
+    @State private var query = ""
+    @State private var selectedType: RenditionType?
+    @State private var layout: LayoutMode = .grid
+    @State private var selection: RenditionSelection?
+    @State private var shareItem: ShareItem?
+    @State private var isExporting = false
+    @State private var toast: String?
+
+    enum LayoutMode {
+        case grid, list
+    }
+
+    var body: some View {
+        ZStack {
+            AuroraBackground()
+            content
+        }
+        .navigationTitle(document.displayName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { toolbarContent }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索资源名称")
+        .sheet(item: $selection, onDismiss: { load() }) { selection in
+            if let catalog {
+                RenditionDetailView(
+                    rendition: selection.rendition,
+                    catalog: catalog,
+                    fileURL: document.url
+                )
+            }
+        }
+        .sheet(item: $shareItem) { item in
+            ShareSheet(item: item)
+        }
+        .toast($toast)
+        .onAppear { if catalog == nil { load() } }
+    }
+
+    // MARK: Content
+
+    @ViewBuilder
+    private var content: some View {
+        if isLoading {
+            loadingView
+        } else if let loadError {
+            errorView(loadError)
+        } else {
+            browserContent
+        }
+    }
+
+    private var loadingView: some View {
+        VStack(spacing: 14) {
+            ProgressView().controlSize(.large).tint(.white.opacity(0.8))
+            Text("正在解析资源目录…")
+                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .foregroundStyle(.white.opacity(0.6))
+        }
+    }
+
+    private func errorView(_ message: String) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(Theme.amber)
+            Text("无法读取这个 .car")
+                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+            Text(message)
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(.white.opacity(0.5))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 40)
+            Button("重试") { load() }
+                .buttonStyle(PrimaryActionStyle())
+        }
+    }
+
+    private var browserContent: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                filterBar
+                if filteredSections.isEmpty {
+                    noResults
+                } else {
+                    LazyVStack(spacing: 14, pinnedViews: [.sectionHeaders]) {
+                        ForEach(filteredSections, id: \.type) { section in
+                            Section {
+                                sectionBody(section)
+                            } header: {
+                                sectionHeader(section)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 110)
+            .padding(.top, 4)
+        }
+        .scrollIndicators(.hidden)
+        .safeAreaInset(edge: .bottom) {
+            bottomBar
+        }
+        .overlay {
+            if isExporting {
+                exportingOverlay
+            }
+        }
+    }
+
+    private var filteredSections: [CatalogSection] {
+        sections.compactMap { section in
+            guard selectedType == nil || section.type == selectedType else { return nil }
+            let items = section.items.filter {
+                query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
+            }
+            return items.isEmpty ? nil : CatalogSection(type: section.type, items: items)
+        }
+    }
+
+    // MARK: Filter bar
+
+    private var filterBar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.22)) { selectedType = nil }
+                    } label: {
+                        ChipLabel(text: "全部", systemImage: "square.grid.2x2", isSelected: selectedType == nil)
+                    }
+                    .buttonStyle(.plain)
+
+                    ForEach(sections, id: \.type) { section in
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                selectedType = (selectedType == section.type) ? nil : section.type
+                            }
+                        } label: {
+                            ChipLabel(
+                                text: "\(section.type.title) \(section.items.count)",
+                                systemImage: section.type.symbolName,
+                                isSelected: selectedType == section.type
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 2)
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    // MARK: Sections
+
+    private func sectionHeader(_ section: CatalogSection) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: section.type.symbolName)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Theme.accent)
+            Text(section.type.title)
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.92))
+            Text("\(section.items.count)")
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.45))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Color.white.opacity(0.08)))
+            Spacer()
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 4)
+        .background(
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(Color(red: 0.035, green: 0.045, blue: 0.085).opacity(0.55))
+                .ignoresSafeArea(edges: .horizontal)
+        )
+    }
+
+    @ViewBuilder
+    private func sectionBody(_ section: CatalogSection) -> some View {
+        if layout == .grid {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 104, maximum: 160), spacing: 10)],
+                spacing: 10
+            ) {
+                ForEach(section.items, id: \.identity) { rendition in
+                    renditionCell(rendition)
+                }
+            }
+            .padding(.top, 2)
+        } else {
+            VStack(spacing: 8) {
+                ForEach(section.items, id: \.identity) { rendition in
+                    renditionRow(rendition)
+                }
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    private func renditionCell(_ rendition: Rendition) -> some View {
+        Button {
+            selection = RenditionSelection(rendition: rendition)
+        } label: {
+            VStack(spacing: 7) {
+                ZStack {
+                    Checkerboard(square: 8)
+                    RenditionThumbnail(rendition: rendition, maxPixel: 320)
+                        .padding(8)
+                }
+                .frame(height: 92)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .strokeBorder(.white.opacity(0.10), lineWidth: 0.7)
+                )
+
+                Text(rendition.name)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Text(rendition.type == .color ? "颜色" : rendition.scaleDescription)
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.38))
+            }
+            .padding(8)
+            .background(
+                RoundedRectangle(cornerRadius: 19, style: .continuous)
+                    .fill(Color.white.opacity(0.055))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 19, style: .continuous)
+                    .strokeBorder(.white.opacity(0.07), lineWidth: 0.7)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .contextMenu { contextMenu(for: rendition) }
+    }
+
+    private func renditionRow(_ rendition: Rendition) -> some View {
+        Button {
+            selection = RenditionSelection(rendition: rendition)
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    Checkerboard(square: 6)
+                    RenditionThumbnail(rendition: rendition, maxPixel: 160)
+                        .padding(4)
+                }
+                .frame(width: 46, height: 46)
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(.white.opacity(0.1), lineWidth: 0.6)
+                )
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(rendition.name)
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.94))
+                        .lineLimit(1)
+                    MetaLabel(text: "\(rendition.type.title) · \(rendition.scaleDescription) · \(Format.bytes(rendition.byteSize))")
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.25))
+            }
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
+                    .fill(Color.white.opacity(0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
+                    .strokeBorder(.white.opacity(0.06), lineWidth: 0.7)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .contextMenu { contextMenu(for: rendition) }
+    }
+
+    private var noResults: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(.white.opacity(0.35))
+            Text("没有匹配的资源")
+                .font(.system(size: 14, weight: .medium, design: .rounded))
+                .foregroundStyle(.white.opacity(0.5))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 50)
+    }
+
+    // MARK: Bottom bar
+
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(sections.reduce(0) { $0 + $1.items.count }) 个资源")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.9))
+                Text(Format.bytes(document.size))
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.42))
+            }
+            Spacer()
+            Button {
+                exportAll()
+            } label: {
+                Label("导出图片", systemImage: "square.and.arrow.down")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .padding(.horizontal, 14)
+                    .frame(height: 38)
+                    .glassControl(cornerRadius: 19)
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                shareItem = ShareItem(url: document.url)
+            } label: {
+                Label("分享", systemImage: "square.and.arrow.up")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .padding(.horizontal, 14)
+                    .frame(height: 38)
+                    .background(Theme.accentGradient, in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassPanel(cornerRadius: 24)
+        .cardStroke(24)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+
+    private var exportingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.45).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView().tint(.white)
+                Text("正在导出图片…")
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+            .padding(26)
+            .glassPanel(cornerRadius: 22)
+        }
+        .transition(.opacity)
+    }
+
+    // MARK: Actions
+
+    private func load() {
+        isLoading = true
+        loadError = nil
+        CatalogService.shared.load(document.url) { result in
+            isLoading = false
+            switch result {
+            case .success(let catalog):
+                self.catalog = catalog
+                self.sections = catalog.sections
+            case .failure(let error):
+                self.loadError = error.localizedDescription
+            }
+        }
+    }
+
+    private func exportAll() {
+        guard let catalog else { return }
+        isExporting = true
+        CatalogService.shared.extractAll(from: catalog) { result in
+            isExporting = false
+            switch result {
+            case .success(let folder):
+                shareItem = ShareItem(url: folder)
+                toast = "已导出到 App 的导出目录"
+            case .failure(let error):
+                toast = "导出失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func contextMenu(for rendition: Rendition) -> some View {
+        Button {
+            UIPasteboard.general.string = rendition.name
+            toast = "已复制名称"
+        } label: {
+            Label("复制名称", systemImage: "doc.on.doc")
+        }
+
+        Button {
+            selection = RenditionSelection(rendition: rendition)
+        } label: {
+            Label("查看详情", systemImage: "info.circle")
+        }
+
+        if rendition.isEditable {
+            Button {
+                selection = RenditionSelection(rendition: rendition)
+            } label: {
+                Label("替换图片", systemImage: "photo.badge.arrow.down")
+            }
+        }
+
+        Button(role: .destructive) {
+            delete(rendition)
+        } label: {
+            Label("删除资源", systemImage: "trash")
+        }
+    }
+
+    private func delete(_ rendition: Rendition) {
+        guard let catalog else { return }
+        CatalogService.shared.remove(rendition, from: catalog, fileURL: document.url) { result in
+            switch result {
+            case .success:
+                toast = "已删除 \(rendition.name)"
+                load()
+            case .failure(let error):
+                toast = "删除失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Picker("布局", selection: $layout) {
+                    Label("网格", systemImage: "square.grid.2x2").tag(LayoutMode.grid)
+                    Label("列表", systemImage: "list.bullet").tag(LayoutMode.list)
+                }
+                Divider()
+                Button {
+                    shareItem = ShareItem(url: document.url)
+                } label: {
+                    Label("分享 .car", systemImage: "square.and.arrow.up")
+                }
+                Button {
+                    exportAll()
+                } label: {
+                    Label("导出全部图片", systemImage: "photo.stack")
+                }
+                Button {
+                    load()
+                } label: {
+                    Label("重新读取", systemImage: "arrow.clockwise")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+        }
+    }
+}
