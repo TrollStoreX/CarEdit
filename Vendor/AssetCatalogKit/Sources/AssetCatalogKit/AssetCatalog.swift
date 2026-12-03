@@ -421,10 +421,10 @@ public extension AssetCatalog {
     func replace(_ rendition: Rendition, with newImage: CGImage, at destinationURL: URL) throws {
         let keyStore = try mutableStorage(for: destinationURL)
         let themeStore = cuiCatalog.themeStore
-        guard let originalKey = rendition.renditionKeyList(),
-              let keyData = themeStore.convertRenditionKey(toKeyData: originalKey) else {
+        guard let originalKey = rendition.renditionKeyList() else {
             throw AssetCatalogError.itemNotFoundInStorage
         }
+        let keyData = themeStore.convertRenditionKey(toKeyData: originalKey)
         try Self.writeImageRendition(rendition, image: newImage, carKey: keyData, themeStore: themeStore, into: keyStore)
         guard keyStore.writeToDisk(compact: true) else {
             throw AssetCatalogError.unableToWriteCatalog(destinationURL)
@@ -435,10 +435,10 @@ public extension AssetCatalog {
     func remove(_ rendition: Rendition, at destinationURL: URL) throws {
         let keyStore = try mutableStorage(for: destinationURL)
         let themeStore = cuiCatalog.themeStore
-        guard let originalKey = rendition.renditionKeyList(),
-              let keyData = themeStore.convertRenditionKey(toKeyData: originalKey) else {
+        guard let originalKey = rendition.renditionKeyList() else {
             throw AssetCatalogError.itemNotFoundInStorage
         }
+        let keyData = themeStore.convertRenditionKey(toKeyData: originalKey)
         keyStore.removeAsset(forKey: keyData)
         guard keyStore.writeToDisk(compact: true) else {
             throw AssetCatalogError.unableToWriteCatalog(destinationURL)
@@ -471,22 +471,19 @@ public extension AssetCatalog {
             keyList = linkedTokens
         }
 
-        guard var keyData = themeStore.convertRenditionKey(toKeyData: keyList) else {
-            throw AssetCatalogError.itemNotFoundInStorage
-        }
+        var keyData = themeStore.convertRenditionKey(toKeyData: keyList)
         if isInternalLink {
             let linkedKeyList = rendition.linkingToRendition()?.keyList()
-            if let linkedKeyList, let converted = themeStore.convertRenditionKey(toKeyData: linkedKeyList) {
-                keyData = converted
+            if let linkedKeyList {
+                keyData = themeStore.convertRenditionKey(toKeyData: linkedKeyList)
             }
-            if let data = storage.asset(forKey: keyData) {
-                if CUIThemeRendition.instancesRespond(to: NSSelectorFromString("initWithCSIData:forKey:version:")) {
-                    if let rebuilt = CUIThemeRendition(csiData: data, forKey: keyList, version: 0) {
-                        rendition = rebuilt
-                    }
-                } else {
-                    rendition = CUIThemeRendition(csiData: data, forKey: keyList)
+            let data = storage.asset(forKey: keyData)
+            if CUIThemeRendition.instancesRespond(to: NSSelectorFromString("initWithCSIData:forKey:version:")) {
+                if let rebuilt = CUIThemeRendition(csiData: data, forKey: keyList, version: 0) {
+                    rendition = rebuilt
                 }
+            } else {
+                rendition = CUIThemeRendition(csiData: data, forKey: keyList)
             }
         }
 
