@@ -487,7 +487,8 @@ public extension AssetCatalog {
         guard let keyData = optionalKeyData else {
             throw AssetCatalogError.itemNotFoundInStorage
         }
-        if isInternalLink, let data = storage.asset(forKey: keyData) {
+        if isInternalLink {
+            let data = storage.asset(forKey: keyData)
             if CUIThemeRendition.instancesRespond(to: NSSelectorFromString("initWithCSIData:forKey:version:")) {
                 if let rebuilt = CUIThemeRendition(csiData: data, forKey: keyList, version: 0) {
                     rendition = rebuilt
