@@ -78,10 +78,10 @@ struct CatalogBrowserView: View {
 
     private var loadingView: some View {
         VStack(spacing: 14) {
-            ProgressView().controlSize(.large).tint(.white.opacity(0.8))
+            ProgressView().controlSize(.large).tint(Theme.textSecondary)
             Text("正在解析资源目录…")
                 .font(.system(size: 13, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(Theme.textSecondary)
         }
     }
 
@@ -92,10 +92,10 @@ struct CatalogBrowserView: View {
                 .foregroundStyle(Theme.amber)
             Text("无法读取这个 .car")
                 .font(.system(size: 18, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.textPrimary)
             Text(message)
                 .font(.system(size: 12, design: .rounded))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
             Button("重试") { load() }
@@ -189,13 +189,13 @@ struct CatalogBrowserView: View {
                 .foregroundStyle(Theme.accent)
             Text(section.type.title)
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.92))
+                .foregroundStyle(Theme.textPrimary)
             Text("\(section.items.count)")
                 .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(Theme.textTertiary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(Capsule().fill(Color.white.opacity(0.08)))
+                .background(Capsule().fill(Theme.controlFill))
             Spacer()
         }
         .padding(.vertical, 8)
@@ -203,7 +203,7 @@ struct CatalogBrowserView: View {
         .background(
             Rectangle()
                 .fill(.ultraThinMaterial)
-                .overlay(Color(red: 0.035, green: 0.045, blue: 0.085).opacity(0.55))
+                .overlay(Theme.chrome)
                 .ignoresSafeArea(edges: .horizontal)
         )
     }
@@ -245,27 +245,27 @@ struct CatalogBrowserView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 15, style: .continuous)
-                        .strokeBorder(.white.opacity(0.10), lineWidth: 0.7)
+                        .strokeBorder(Theme.cardStroke, lineWidth: 0.7)
                 )
 
                 Text(rendition.name)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.middle)
 
                 Text(rendition.type == .color ? "颜色" : rendition.scaleDescription)
                     .font(.system(size: 10, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.38))
+                    .foregroundStyle(Theme.textTertiary)
             }
             .padding(8)
             .background(
                 RoundedRectangle(cornerRadius: 19, style: .continuous)
-                    .fill(Color.white.opacity(0.055))
+                    .fill(Theme.cardFill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 19, style: .continuous)
-                    .strokeBorder(.white.opacity(0.07), lineWidth: 0.7)
+                    .strokeBorder(Theme.cardStroke, lineWidth: 0.7)
             )
             .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
         }
@@ -287,29 +287,29 @@ struct CatalogBrowserView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .strokeBorder(.white.opacity(0.1), lineWidth: 0.6)
+                        .strokeBorder(Theme.cardStroke, lineWidth: 0.6)
                 )
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(rendition.name)
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.94))
+                        .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                     MetaLabel(text: "\(rendition.type.title) · \(rendition.scaleDescription) · \(Format.bytes(rendition.byteSize))")
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.25))
+                    .foregroundStyle(Theme.textTertiary)
             }
             .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 17, style: .continuous)
-                    .fill(Color.white.opacity(0.05))
+                    .fill(Theme.cardFill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 17, style: .continuous)
-                    .strokeBorder(.white.opacity(0.06), lineWidth: 0.7)
+                    .strokeBorder(Theme.cardStroke, lineWidth: 0.7)
             )
             .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
         }
@@ -321,10 +321,10 @@ struct CatalogBrowserView: View {
         VStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 26, weight: .light))
-                .foregroundStyle(.white.opacity(0.35))
+                .foregroundStyle(Theme.textTertiary)
             Text("没有匹配的资源")
                 .font(.system(size: 14, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 50)
@@ -337,10 +337,10 @@ struct CatalogBrowserView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(sections.reduce(0) { $0 + $1.items.count }) 个资源")
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(Theme.textPrimary)
                 Text(Format.bytes(document.size))
                     .font(.system(size: 10, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.42))
+                    .foregroundStyle(Theme.textTertiary)
             }
             Spacer()
             Button {
@@ -351,7 +351,7 @@ struct CatalogBrowserView: View {
                     .padding(.horizontal, 14)
                     .frame(height: 38)
                     .glassControl(cornerRadius: 19)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.textPrimary)
             }
             .buttonStyle(.plain)
 
@@ -379,10 +379,10 @@ struct CatalogBrowserView: View {
         ZStack {
             Color.black.opacity(0.45).ignoresSafeArea()
             VStack(spacing: 12) {
-                ProgressView().tint(.white)
+                ProgressView().tint(Theme.textSecondary)
                 Text("正在导出图片…")
                     .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(Theme.textSecondary)
             }
             .padding(26)
             .glassPanel(cornerRadius: 22)

@@ -153,10 +153,10 @@ struct LibraryView: View {
         ZStack {
             Color.black.opacity(0.42).ignoresSafeArea()
             VStack(spacing: 12) {
-                ProgressView().tint(.white)
+                ProgressView().tint(Theme.textSecondary)
                 Text("正在导入…")
                     .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(Theme.textSecondary)
             }
             .padding(26)
             .glassPanel(cornerRadius: 22)
@@ -211,10 +211,10 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("CAR 资源工作台")
                         .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.textPrimary)
                     Text("浏览、替换并导出 .car 资源目录")
                         .font(.system(size: 13, weight: .regular, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
                 Button {
@@ -241,7 +241,7 @@ struct LibraryView: View {
 
     private var divider: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.12))
+            .fill(Theme.hairline)
             .frame(width: 1, height: 26)
             .padding(.horizontal, 14)
     }
@@ -250,12 +250,12 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
                 .font(.system(size: 17, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(title)
                 .font(.system(size: 11, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(Theme.textTertiary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -268,18 +268,18 @@ struct LibraryView: View {
                     .frame(width: 88, height: 88)
                 Image(systemName: "square.stack.3d.up")
                     .font(.system(size: 34, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(Theme.textPrimary)
             }
             .padding(.top, 8)
 
             Text("还没有 .car 文件")
                 .font(.system(size: 19, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.textPrimary)
 
             Text("从文件 App 导入，或用 AirDrop 发进来。\n导入后即可预览、替换图标并保存。")
                 .font(.system(size: 13, weight: .regular, design: .rounded))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(3)
 
             Button {
@@ -305,7 +305,7 @@ struct LibraryView: View {
                 .font(.system(size: 11, design: .rounded))
                 .lineSpacing(2)
         }
-        .foregroundStyle(.white.opacity(0.38))
+        .foregroundStyle(Theme.textTertiary)
         .padding(.top, 6)
         .padding(.horizontal, 6)
     }
@@ -320,19 +320,19 @@ struct LibraryView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(document.displayName)
                             .font(.system(size: 16, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.textPrimary)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                         HStack(spacing: 6) {
                             MetaLabel(text: Format.bytes(document.size))
-                            Circle().fill(Color.white.opacity(0.25)).frame(width: 2.5, height: 2.5)
+                            Circle().fill(Theme.textTertiary).frame(width: 2.5, height: 2.5)
                             MetaLabel(text: Format.date(document.modified))
                         }
                     }
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.3))
+                        .foregroundStyle(Theme.textTertiary)
                 }
                 .contentShape(Rectangle())
             }
@@ -343,7 +343,7 @@ struct LibraryView: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(Theme.textSecondary)
                     .frame(width: 34, height: 44)
                     .contentShape(Rectangle())
             }

@@ -75,7 +75,7 @@ struct ToastView: View {
                 .foregroundStyle(tint)
             Text(text)
                 .font(.system(size: 14, weight: .medium, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)
         }
         .padding(.horizontal, 16)

@@ -78,7 +78,7 @@ struct RenditionDetailView: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(.white.opacity(0.10), lineWidth: 0.8)
+                .strokeBorder(Theme.cardStroke, lineWidth: 0.8)
         )
     }
 
@@ -104,22 +104,22 @@ struct RenditionDetailView: View {
             SectionTitleRow(title: "详细信息", systemImage: "list.bullet.rectangle")
             VStack(spacing: 0) {
                 detailRow("资源名称", rendition.name)
-                Divider().overlay(Color.white.opacity(0.08))
+                Divider().overlay(Theme.hairline)
                 detailRow("标识键", rendition.identity)
-                Divider().overlay(Color.white.opacity(0.08))
+                Divider().overlay(Theme.hairline)
                 detailRow("可编辑", isEditable ? "支持替换图片" : "只读（\(rendition.type.title)）")
                 if let color = displayColor {
-                    Divider().overlay(Color.white.opacity(0.08))
+                    Divider().overlay(Theme.hairline)
                     HStack {
                         Text("颜色")
                             .font(.system(size: 13, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(Theme.textSecondary)
                         Spacer()
                         Circle().fill(Color(uiColor: color)).frame(width: 14, height: 14)
-                            .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 0.6))
+                            .overlay(Circle().strokeBorder(Theme.cardStroke, lineWidth: 0.6))
                         Text(color.hexString)
                             .font(.system(size: 12, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.8))
+                            .foregroundStyle(Theme.textPrimary)
                     }
                     .padding(.vertical, 9)
                 }
@@ -135,11 +135,11 @@ struct RenditionDetailView: View {
         HStack(alignment: .top) {
             Text(title)
                 .font(.system(size: 13, design: .rounded))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 12)
             Text(value)
                 .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.82))
+                .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.trailing)
                 .lineLimit(2)
                 .truncationMode(.middle)
@@ -168,7 +168,7 @@ struct RenditionDetailView: View {
                 } label: {
                     Label("复制名称", systemImage: "doc.on.doc")
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 46)
                         .glassControl(cornerRadius: 23)
@@ -181,7 +181,7 @@ struct RenditionDetailView: View {
             } label: {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.textPrimary)
                     .frame(width: 46, height: 46)
                     .glassControl(cornerRadius: 23)
             }
@@ -206,10 +206,10 @@ struct RenditionDetailView: View {
         ZStack {
             Color.black.opacity(0.42).ignoresSafeArea()
             VStack(spacing: 12) {
-                ProgressView().tint(.white)
+                ProgressView().tint(Theme.textSecondary)
                 Text("正在写入 .car…")
                     .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(Theme.textSecondary)
             }
             .padding(24)
             .glassPanel(cornerRadius: 20)
@@ -236,11 +236,11 @@ struct RenditionDetailView: View {
 
                 Text("删除这个资源？")
                     .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.textPrimary)
 
                 Text("将从 .car 文件中移除「\(rendition.name)」，此操作会直接写入文件，无法撤销。")
                     .font(.system(size: 12.5, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
 
@@ -250,7 +250,7 @@ struct RenditionDetailView: View {
                     } label: {
                         Text("取消")
                             .font(.system(size: 15, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.textPrimary)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
                             .glassControl(cornerRadius: 22)
@@ -363,11 +363,11 @@ struct InfoTile: View {
                 }
                 Text(title)
                     .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(Theme.textTertiary)
             }
             Text(value)
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.92))
+                .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
@@ -375,11 +375,11 @@ struct InfoTile: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.white.opacity(0.055))
+                .fill(Theme.cardFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.white.opacity(0.07), lineWidth: 0.7)
+                .strokeBorder(Theme.cardStroke, lineWidth: 0.7)
         )
     }
 }

@@ -3,7 +3,11 @@ import AssetCatalogKit
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var toast: String?
+
+    /// Creator / distribution channel.
+    private let creatorURL = URL(string: "https://t.me/iOS_TrollStore")!
 
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -26,9 +30,10 @@ struct SettingsView: View {
                         diagnosticsCard
                         usageCard
                         licenseCard
+                        creatorCard
                         Text("Made for sideloading · 不收集任何数据")
                             .font(.system(size: 11, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.32))
+                            .foregroundStyle(Theme.textTertiary)
                             .padding(.top, 4)
                     }
                     .padding(.horizontal, 16)
@@ -61,15 +66,15 @@ struct SettingsView: View {
             VStack(spacing: 3) {
                 Text("CarEdit")
                     .font(.system(size: 21, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.textPrimary)
                 Text("版本 \(version) · \(sdk)")
                     .font(.system(size: 12, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(Theme.textTertiary)
             }
             Text("iOS 上的 .car 资源目录编辑器：查看、预览、替换图标并直接保存。")
                 .font(.system(size: 12, weight: .regular, design: .rounded))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(Theme.textSecondary)
                 .padding(.horizontal, 12)
         }
         .frame(maxWidth: .infinity)
@@ -88,7 +93,7 @@ struct SettingsView: View {
                     .foregroundStyle(CoreUIKit.isAvailable ? Theme.mint : Color.red.opacity(0.9))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.white.opacity(0.07)))
+                    .background(Capsule().fill(Theme.controlFill))
             }
 
             VStack(spacing: 0) {
@@ -100,14 +105,14 @@ struct SettingsView: View {
                             .foregroundStyle(item.1 ? Theme.mint : Color.red.opacity(0.85))
                         Text(item.0)
                             .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.72))
+                            .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                         Spacer(minLength: 0)
                     }
                     .padding(.vertical, 6)
                     if index != CoreUIKit.diagnostics.count - 1 {
-                        Divider().overlay(Color.white.opacity(0.06))
+                        Divider().overlay(Theme.hairline)
                     }
                 }
             }
@@ -115,12 +120,12 @@ struct SettingsView: View {
             .padding(.vertical, 4)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.white.opacity(0.04))
+                    .fill(Theme.cardFill.opacity(0.7))
             )
 
             Text("这些是 iOS 自带的 CoreUI 私有接口。替换「图标 / 图片」类资源需要 CSIGenerator 与 CUIMutableCommonAssetStorage。")
                 .font(.system(size: 10.5, design: .rounded))
-                .foregroundStyle(.white.opacity(0.4))
+                .foregroundStyle(Theme.textTertiary)
                 .lineSpacing(2)
         }
         .padding(16)
@@ -150,7 +155,7 @@ struct SettingsView: View {
                 .background(Circle().fill(Theme.accent.opacity(0.16)))
             Text(text)
                 .font(.system(size: 12, design: .rounded))
-                .foregroundStyle(.white.opacity(0.62))
+                .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(2)
             Spacer(minLength: 0)
         }
@@ -161,8 +166,67 @@ struct SettingsView: View {
             SectionTitleRow(title: "开源许可", systemImage: "doc.text")
             Text("资源目录的解析与写入逻辑基于 Santander 与 SantanderWrappers（MIT License，© Serena）。CoreUI 私有接口声明来自同一 MIT 授权项目。")
                 .font(.system(size: 11, design: .rounded))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(3)
+        }
+        .padding(16)
+        .glassPanel(cornerRadius: 22)
+        .cardStroke(22)
+    }
+
+    // MARK: Creator
+
+    private var creatorCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitleRow(title: "创作者链接", systemImage: "paperplane")
+
+            Button {
+                openURL(creatorURL)
+            } label: {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color(red: 0.26, green: 0.72, blue: 0.98),
+                                             Color(red: 0.13, green: 0.52, blue: 0.86)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 42, height: 42)
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Telegram 巨魔商店")
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text("t.me/iOS_TrollStore")
+                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(Theme.textTertiary)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                .padding(12)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Theme.cardFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Theme.cardStroke, lineWidth: 0.8)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(.plain)
         }
         .padding(16)
         .glassPanel(cornerRadius: 22)

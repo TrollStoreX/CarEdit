@@ -5,9 +5,19 @@ import AssetCatalogKit
 /// Transparency checkerboard drawn behind rendition previews.
 struct Checkerboard: View {
     var square: CGFloat = 9
+    @Environment(\.colorScheme) private var scheme
+
+    private var base: Color {
+        scheme == .dark ? Color(white: 0.13) : Color(white: 0.93)
+    }
+
+    private var tile: Color {
+        scheme == .dark ? Color(white: 0.185) : Color(white: 0.83)
+    }
+
     var body: some View {
         Canvas { context, size in
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(white: 0.13)))
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(base))
             let columns = Int(ceil(size.width / square))
             let rows = Int(ceil(size.height / square))
             for row in 0..<max(rows, 1) {
@@ -16,7 +26,7 @@ struct Checkerboard: View {
                                       y: CGFloat(row) * square,
                                       width: square,
                                       height: square)
-                    context.fill(Path(rect), with: .color(Color(white: 0.185)))
+                    context.fill(Path(rect), with: .color(tile))
                 }
             }
         }
@@ -45,11 +55,11 @@ struct RenditionThumbnail: View {
             } else if failed {
                 Image(systemName: rendition.type.symbolName)
                     .font(.system(size: 22, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.22))
+                    .foregroundStyle(Theme.textTertiary)
             } else {
                 ProgressView()
                     .controlSize(.small)
-                    .tint(.white.opacity(0.5))
+                    .tint(Theme.textTertiary)
             }
         }
         .task(id: rendition.identity) {
@@ -91,7 +101,7 @@ struct DocumentThumbnail: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .fill(Color.white.opacity(0.06))
+                .fill(Theme.controlFill)
             Checkerboard(square: 7)
                 .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
             if let image {
@@ -103,13 +113,13 @@ struct DocumentThumbnail: View {
             } else {
                 Image(systemName: "square.stack.3d.up")
                     .font(.system(size: size * 0.34, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
         .frame(width: size, height: size)
         .overlay(
             RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .strokeBorder(.white.opacity(0.14), lineWidth: 0.8)
+                .strokeBorder(Theme.cardStroke, lineWidth: 0.8)
         )
     }
 }

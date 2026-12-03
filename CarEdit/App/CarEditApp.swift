@@ -11,7 +11,6 @@ struct CarEditApp: App {
             LibraryView()
                 .environmentObject(library)
                 .tint(Theme.accent)
-                .preferredColorScheme(.dark)
         }
     }
 }
