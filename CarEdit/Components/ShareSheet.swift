@@ -1,3 +1,4 @@
+import UIKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -21,6 +22,37 @@ struct ShareSheet: View {
     var body: some View {
         ActivityView(items: [item.url])
             .presentationDetents([.medium, .large])
+    }
+}
+
+/// Presents the system share sheet from the top-most view controller.
+/// SwiftUI's `ShareLink` and sheet-based wrappers are unreliable in sideloaded
+/// builds, so this goes straight to UIKit.
+enum SharePresenter {
+    /// Called from anywhere; hops to the main actor and presents from the top-most
+    /// view controller, which is what actually works in sideloaded builds.
+    static func present(_ url: URL) {
+        Task { @MainActor in
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first,
+                  let window = scene.keyWindow ?? scene.windows.first,
+                  let root = window.rootViewController
+            else { return }
+
+            var top: UIViewController = root
+            while let presented = top.presentedViewController {
+                if presented is UIActivityViewController { return }
+                top = presented
+            }
+
+            let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            if let popover = controller.popoverPresentationController {
+                popover.sourceView = top.view
+                popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 40, width: 0, height: 0)
+                popover.permittedArrowDirections = []
+            }
+            top.present(controller, animated: true)
+        }
     }
 }
 

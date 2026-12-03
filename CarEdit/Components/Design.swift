@@ -73,12 +73,16 @@ extension View {
         }
     }
 
-    /// A capsule/circle glass control that reacts to touch on iOS 26.
+    /// Glass capsule/circle for tappable controls.
+    ///
+    /// Deliberately *not* `.interactive()`: that variant installs its own touch
+    /// handling and swallows the enclosing Button's action, so tapping a glass
+    /// button does nothing. The non-interactive glass still renders identically.
     @ViewBuilder
     func glassControl(cornerRadius: CGFloat = 999) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: shape)
+            self.glassEffect(.regular, in: shape)
         } else {
             self
                 .background(.ultraThinMaterial, in: shape)

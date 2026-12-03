@@ -7,6 +7,7 @@ struct RenditionDetailView: View {
     let rendition: Rendition
     let catalog: AssetCatalog
     let fileURL: URL
+    var onChanged: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var photoItem: PhotosPickerItem?
@@ -42,14 +43,14 @@ struct RenditionDetailView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { actionBar }
-            .overlay { if isWorking { workingOverlay } }
-            .toast($toast)
-            .alert("删除这个资源？", isPresented: $confirmDelete) {
-                Button("删除", role: .destructive) { performDelete() }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("将从 .car 文件中移除「\(rendition.name)」，此操作会直接写入文件。")
+            .overlay {
+                if confirmDelete { deleteConfirmOverlay }
             }
+            .overlay {
+                if isWorking { workingOverlay }
+            }
+            .animation(.easeInOut(duration: 0.18), value: confirmDelete)
+            .toast($toast)
             .onAppear(perform: prepareExport)
             .task {
                 guard rendition.type == .color else { return }
@@ -175,27 +176,16 @@ struct RenditionDetailView: View {
                 .buttonStyle(.plain)
             }
 
-            if let exportURL {
-                ShareLink(item: exportURL) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 46, height: 46)
-                        .glassControl(cornerRadius: 23)
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button {
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.3))
-                        .frame(width: 46, height: 46)
-                        .glassControl(cornerRadius: 23)
-                }
-                .buttonStyle(.plain)
-                .disabled(true)
+            Button {
+                shareNow()
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 46, height: 46)
+                    .glassControl(cornerRadius: 23)
             }
+            .buttonStyle(.plain)
 
             Button {
                 confirmDelete = true
@@ -226,6 +216,70 @@ struct RenditionDetailView: View {
         }
     }
 
+    /// In-view confirmation instead of `.alert`: system alerts are one of the
+    /// presentations that silently do nothing in some sideloaded setups.
+    private var deleteConfirmOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.55)
+                .ignoresSafeArea()
+                .onTapGesture { confirmDelete = false }
+
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(Color.red.opacity(0.16))
+                        .frame(width: 58, height: 58)
+                    Image(systemName: "trash")
+                        .font(.system(size: 23, weight: .semibold))
+                        .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.45))
+                }
+
+                Text("删除这个资源？")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+
+                Text("将从 .car 文件中移除「\(rendition.name)」，此操作会直接写入文件，无法撤销。")
+                    .font(.system(size: 12.5, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3)
+
+                HStack(spacing: 10) {
+                    Button {
+                        confirmDelete = false
+                    } label: {
+                        Text("取消")
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .glassControl(cornerRadius: 22)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        confirmDelete = false
+                        performDelete()
+                    } label: {
+                        Text("删除")
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(Color(red: 0.86, green: 0.26, blue: 0.30), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 2)
+            }
+            .padding(20)
+            .glassPanel(cornerRadius: 26)
+            .cardStroke(26)
+            .padding(.horizontal, 34)
+        }
+        .transition(.opacity)
+    }
+
     // MARK: Work
 
     private func loadPickedPhoto(_ item: PhotosPickerItem) {
@@ -248,6 +302,7 @@ struct RenditionDetailView: View {
             isWorking = false
             switch result {
             case .success:
+                onChanged?()
                 toast = "已替换并保存"
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { dismiss() }
             case .failure(let error):
@@ -262,6 +317,7 @@ struct RenditionDetailView: View {
             isWorking = false
             switch result {
             case .success:
+                onChanged?()
                 toast = "已删除"
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { dismiss() }
             case .failure(let error):
@@ -273,6 +329,21 @@ struct RenditionDetailView: View {
     private func prepareExport() {
         CatalogService.shared.exportFile(for: rendition) { url in
             exportURL = url
+        }
+    }
+
+    private func shareNow() {
+        if let exportURL {
+            SharePresenter.present(exportURL)
+            return
+        }
+        CatalogService.shared.exportFile(for: rendition) { url in
+            if let url {
+                exportURL = url
+                SharePresenter.present(url)
+            } else {
+                toast = "这个资源没有可导出的内容"
+            }
         }
     }
 }

@@ -19,13 +19,11 @@ struct LibraryView: View {
     enum LibrarySheet: Identifiable {
         case importer
         case settings
-        case share(URL)
 
         var id: String {
             switch self {
             case .importer: return "importer"
             case .settings: return "settings"
-            case .share(let url): return "share-\(url.path)"
             }
         }
     }
@@ -128,9 +126,6 @@ struct LibraryView: View {
 
         case .settings:
             SettingsView()
-
-        case .share(let url):
-            ShareSheet(item: ShareItem(url: url))
         }
     }
 
@@ -364,7 +359,7 @@ struct LibraryView: View {
     @ViewBuilder
     private func rowMenu(for document: CarDocument) -> some View {
         Button {
-            activeSheet = .share(document.url)
+            SharePresenter.present(document.url)
         } label: {
             Label("分享 / 导出 .car", systemImage: "square.and.arrow.up")
         }

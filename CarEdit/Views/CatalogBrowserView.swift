@@ -19,6 +19,7 @@ struct CatalogBrowserView: View {
     @State private var layout: LayoutMode = .grid
     @State private var activeSheet: BrowserSheet?
     @State private var loadedModification: Date?
+    @State private var needsReload = false
     @State private var isExporting = false
     @State private var toast: String?
 
@@ -28,12 +29,10 @@ struct CatalogBrowserView: View {
 
     enum BrowserSheet: Identifiable {
         case rendition(RenditionSelection)
-        case share(URL)
 
         var id: String {
             switch self {
             case .rendition(let selection): return "rendition-\(selection.id.uuidString)"
-            case .share(let url): return "share-\(url.path)"
             }
         }
     }
@@ -54,11 +53,10 @@ struct CatalogBrowserView: View {
                     RenditionDetailView(
                         rendition: selection.rendition,
                         catalog: catalog,
-                        fileURL: document.url
+                        fileURL: document.url,
+                        onChanged: { needsReload = true }
                     )
                 }
-            case .share(let url):
-                ShareSheet(item: ShareItem(url: url))
             }
         }
         .toast($toast)
@@ -358,7 +356,7 @@ struct CatalogBrowserView: View {
             .buttonStyle(.plain)
 
             Button {
-                activeSheet = .share(document.url)
+                SharePresenter.present(document.url)
             } label: {
                 Label("分享", systemImage: "square.and.arrow.up")
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
@@ -412,7 +410,8 @@ struct CatalogBrowserView: View {
 
     private func reloadIfChanged() {
         let current = try? document.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        if current != loadedModification {
+        if needsReload || current != loadedModification {
+            needsReload = false
             load()
         }
     }
@@ -424,7 +423,7 @@ struct CatalogBrowserView: View {
             isExporting = false
             switch result {
             case .success(let folder):
-                activeSheet = .share(folder)
+                SharePresenter.present(folder)
                 toast = "已导出到 App 的导出目录"
             case .failure(let error):
                 toast = "导出失败：\(error.localizedDescription)"
@@ -487,7 +486,7 @@ struct CatalogBrowserView: View {
                 }
                 Divider()
                 Button {
-                    activeSheet = .share(document.url)
+                    SharePresenter.present(document.url)
                 } label: {
                     Label("分享 .car", systemImage: "square.and.arrow.up")
                 }
