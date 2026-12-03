@@ -271,19 +271,8 @@ struct RenditionDetailView: View {
     }
 
     private func prepareExport() {
-        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
-        if let image = rendition.image, rendition.type != .color {
-            if case .success(let url) = CatalogService.shared.writePNG(for: rendition, to: directory) {
-                exportURL = url
-                return
-            }
-        }
-        if let data = rendition.rawData, !data.isEmpty {
-            let url = directory.appendingPathComponent(rendition.name.isEmpty ? "rendition" : rendition.name)
-                .appendingPathExtension(rendition.preferredFileExtension)
-            if (try? data.write(to: url)) != nil {
-                exportURL = url
-            }
+        CatalogService.shared.exportFile(for: rendition) { url in
+            exportURL = url
         }
     }
 }

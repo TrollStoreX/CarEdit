@@ -163,27 +163,43 @@ final class CatalogService {
 
     // MARK: Export
 
-    func writePNG(for rendition: Rendition, to directory: URL) -> Result<URL, Error> {
-        guard let image = rendition.image else {
-            return .failure(StringError("这个资源没有可导出的图片"))
+    /// Writes a PNG (or the raw payload) for a rendition into a temp folder, off the main thread.
+    func exportFile(for rendition: Rendition, completion: @escaping (URL?) -> Void) {
+        queue.async {
+            let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+                .appendingPathComponent("CarEdit-Export", isDirectory: true)
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+            let baseName = rendition.name.replacingOccurrences(of: "/", with: "_").isEmpty
+                ? "rendition"
+                : rendition.name.replacingOccurrences(of: "/", with: "_")
+            let stamp = UUID().uuidString.prefix(6)
+            var output: URL?
+
+            if rendition.type != .color, let image = rendition.image {
+                let url = directory.appendingPathComponent("\(baseName)-\(stamp).png")
+                if let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {
+                    CGImageDestinationAddImage(destination, image, nil)
+                    if CGImageDestinationFinalize(destination) {
+                        output = url
+                    }
+                }
+            }
+
+            if output == nil {
+                let data: Data? = rendition.rawData
+                if let data, !data.isEmpty {
+                    let url = directory
+                        .appendingPathComponent("\(baseName)-\(stamp)")
+                        .appendingPathExtension(rendition.preferredFileExtension)
+                    if (try? data.write(to: url)) != nil {
+                        output = url
+                    }
+                }
+            }
+
+            DispatchQueue.main.async { completion(output) }
         }
-        let filename = rendition.name.replacingOccurrences(of: "/", with: "_").isEmpty
-            ? "rendition"
-            : rendition.name.replacingOccurrences(of: "/", with: "_")
-        var url = directory.appendingPathComponent(filename).appendingPathExtension("png")
-        var index = 2
-        while FileManager.default.fileExists(atPath: url.path) {
-            url = directory.appendingPathComponent("\(filename)-\(index)").appendingPathExtension("png")
-            index += 1
-        }
-        guard let source = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
-            return .failure(StringError("无法创建 PNG 文件"))
-        }
-        CGImageDestinationAddImage(source, image, nil)
-        guard CGImageDestinationFinalize(source) else {
-            return .failure(StringError("PNG 写入失败"))
-        }
-        return .success(url)
     }
 
     func extractAll(from catalog: AssetCatalog, completion: @escaping (Result<URL, Error>) -> Void) {
