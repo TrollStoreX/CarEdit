@@ -39,7 +39,7 @@ struct SettingsView: View {
             .navigationTitle("关于与诊断")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
@@ -92,8 +92,8 @@ struct SettingsView: View {
             }
 
             VStack(spacing: 0) {
-                ForEach(Array(CoreUIKit.diagnostics.enumerated()), id: \.offset) { entry in
-                    let item = entry.element
+                ForEach(CoreUIKit.diagnostics.indices, id: \.self) { index in
+                    let item = CoreUIKit.diagnostics[index]
                     HStack(spacing: 8) {
                         Image(systemName: item.1 ? "checkmark.circle.fill" : "xmark.circle.fill")
                             .font(.system(size: 12, weight: .semibold))
@@ -106,7 +106,7 @@ struct SettingsView: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.vertical, 6)
-                    if entry.offset != CoreUIKit.diagnostics.count - 1 {
+                    if index != CoreUIKit.diagnostics.count - 1 {
                         Divider().overlay(Color.white.opacity(0.06))
                     }
                 }

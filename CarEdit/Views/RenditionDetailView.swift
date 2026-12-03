@@ -37,7 +37,7 @@ struct RenditionDetailView: View {
             .navigationTitle(rendition.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
@@ -278,16 +278,9 @@ struct RenditionDetailView: View {
                 return
             }
         }
-        if let data = rendition.cuiRend.srcData, !data.isEmpty {
-            let ext: String
-            switch rendition.type {
-            case .pdf: ext = "pdf"
-            case .svg: ext = "svg"
-            case .rawData: ext = "dat"
-            default: ext = "bin"
-            }
+        if let data = rendition.rawData, !data.isEmpty {
             let url = directory.appendingPathComponent(rendition.name.isEmpty ? "rendition" : rendition.name)
-                .appendingPathExtension(ext)
+                .appendingPathExtension(rendition.preferredFileExtension)
             if (try? data.write(to: url)) != nil {
                 exportURL = url
             }

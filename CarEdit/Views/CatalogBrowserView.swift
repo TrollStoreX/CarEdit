@@ -457,7 +457,7 @@ struct CatalogBrowserView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .navigationBarTrailing) {
             Menu {
                 Picker("布局", selection: $layout) {
                     Label("网格", systemImage: "square.grid.2x2").tag(LayoutMode.grid)

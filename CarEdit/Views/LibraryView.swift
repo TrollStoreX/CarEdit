@@ -337,7 +337,7 @@ struct LibraryView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .navigationBarTrailing) {
             Menu {
                 Picker("排序", selection: $sortOrder) {
                     ForEach(SortOrder.allCases) { order in
@@ -355,7 +355,7 @@ struct LibraryView: View {
                 Image(systemName: "arrow.up.arrow.down.circle")
             }
         }
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .navigationBarTrailing) {
             Button {
                 showSettings = true
             } label: {

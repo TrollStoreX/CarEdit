@@ -100,10 +100,7 @@ final class CatalogService {
 
     func color(for rendition: Rendition, completion: @escaping (UIColor?) -> Void) {
         queue.async {
-            var result: UIColor?
-            if let cgColor = rendition.cuiRend.cgColor()?.takeUnretainedValue() {
-                result = UIColor(cgColor: cgColor)
-            }
+            let result = rendition.color.map { UIColor(cgColor: $0) }
             DispatchQueue.main.async { completion(result) }
         }
     }

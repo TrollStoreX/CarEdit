@@ -96,8 +96,8 @@ public struct StringError: LocalizedError {
 
 /// One rendition (image / icon / colour / PDF / raw blob) inside a `.car` file.
 public final class Rendition {
-    public let cuiRend: CUIThemeRendition
-    public let namedLookup: CUINamedLookup
+    let cuiRend: CUIThemeRendition
+    let namedLookup: CUINamedLookup
     public let type: RenditionType
     public let name: String
     public let identity: String
@@ -108,17 +108,18 @@ public final class Rendition {
     private var didAttemptImage = false
 
     public init(_ namedLookup: CUINamedLookup, catalogFileURL: URL? = nil) {
-        self.catalogFileURL = catalogFileURL
+        let kind = RenditionType(namedLookup: namedLookup)
         let rendition = namedLookup.rendition
+        self.catalogFileURL = catalogFileURL
         self.cuiRend = rendition
         self.namedLookup = namedLookup
-        self.type = RenditionType(namedLookup: namedLookup)
-        self.name = type == .icon ? rendition.name() : namedLookup.name
+        self.type = kind
+        self.name = kind == .icon ? rendition.name() : namedLookup.name
 
         let element = namedLookup.key.themeElement
         let part = namedLookup.key.themePart
         let scale = Int(rendition.scale() * 100)
-        self.identity = "\(namedLookup.name)|\(element)|\(part)|\(scale)|\(type.rawValue)"
+        self.identity = "\(namedLookup.name)|\(element)|\(part)|\(scale)|\(kind.rawValue)"
     }
 
     /// Decoded image, or nil for non-image renditions. Result is cached per rendition.
@@ -155,7 +156,32 @@ public final class Rendition {
         return scale == floor(scale) ? "\(Int(scale))x" : String(format: "%.1fx", scale)
     }
 
-    public var byteSize: Int { cuiRend.srcData?.count ?? 0 }
+    public var byteSize: Int {
+        let data: Data? = cuiRend.srcData
+        return data?.count ?? 0
+    }
+
+    /// Raw colour for colour renditions.
+    public var color: CGColor? {
+        cuiRend.cgColor()?.takeUnretainedValue()
+    }
+
+    /// Raw payload (PDF / SVG / arbitrary data renditions).
+    public var rawData: Data? {
+        let data: Data? = cuiRend.srcData
+        return data
+    }
+
+    /// Sensible file extension when exporting the raw payload.
+    public var preferredFileExtension: String {
+        switch type {
+        case .pdf: return "pdf"
+        case .svg: return "svg"
+        case .rawData: return "dat"
+        case .color: return "txt"
+        default: return "bin"
+        }
+    }
 
     public var idiom: String {
         RenditionIdiom(namedLookup.key)?.description ?? "通用"
@@ -185,13 +211,18 @@ public final class Rendition {
         public init?(_ rendition: Rendition) {
             if let color = rendition.cuiRend.cgColor()?.takeUnretainedValue() {
                 self = .color(color)
-            } else if let image = rendition.image {
-                self = .image(image)
-            } else if let data = rendition.cuiRend.data() {
-                self = .rawData(data)
-            } else {
-                return nil
+                return
             }
+            if let image = rendition.image {
+                self = .image(image)
+                return
+            }
+            let data: Data? = rendition.cuiRend.data()
+            if let data {
+                self = .rawData(data)
+                return
+            }
+            return nil
         }
     }
 }
@@ -360,7 +391,7 @@ public struct CatalogSection {
 
 public final class AssetCatalog {
     public let fileURL: URL
-    public let cuiCatalog: CUICatalog
+    let cuiCatalog: CUICatalog
     public let sections: [CatalogSection]
     public let allRenditions: [Rendition]
 
