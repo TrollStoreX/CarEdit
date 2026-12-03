@@ -126,7 +126,7 @@ struct CatalogBrowserView: View {
             .padding(.top, 4)
         }
         .scrollIndicators(.hidden)
-        .safeAreaInset(edge: .bottom) {
+        .overlay(alignment: .bottom) {
             bottomBar
         }
         .overlay {

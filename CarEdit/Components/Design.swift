@@ -127,21 +127,17 @@ extension View {
         }
     }
 
-    /// Glass capsule/circle for tappable controls.
+    /// Frosted capsule/circle for tappable controls.
     ///
-    /// Deliberately *not* `.interactive()`: that variant installs its own touch
-    /// handling and swallows the enclosing Button's action, so tapping a glass
-    /// button does nothing. The non-interactive glass still renders identically.
-    @ViewBuilder
+    /// Uses material rather than `glassEffect`: attaching the glass effect to a
+    /// Button's label makes the glass layer swallow the tap, so icon buttons
+    /// render but never fire. Material looks near-identical over the aurora and
+    /// keeps hit testing intact.
     func glassControl(cornerRadius: CGFloat = 999) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: shape)
-        } else {
-            self
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 0.8))
-        }
+        return self
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.strokeBorder(Theme.cardStroke, lineWidth: 0.8))
     }
 
     func cardStroke(_ cornerRadius: CGFloat = 24) -> some View {

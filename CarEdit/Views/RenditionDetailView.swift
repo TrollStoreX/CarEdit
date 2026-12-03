@@ -42,7 +42,7 @@ struct RenditionDetailView: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .safeAreaInset(edge: .bottom) { actionBar }
+            .overlay(alignment: .bottom) { actionBar }
             .overlay {
                 if confirmDelete { deleteConfirmOverlay }
             }
@@ -159,6 +159,7 @@ struct RenditionDetailView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 46)
                         .background(Theme.accentGradient, in: Capsule())
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             } else {
@@ -172,6 +173,7 @@ struct RenditionDetailView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 46)
                         .glassControl(cornerRadius: 23)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -179,27 +181,32 @@ struct RenditionDetailView: View {
             Button {
                 shareNow()
             } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 16, weight: .semibold))
+                Label("分享", systemImage: "square.and.arrow.up")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 46, height: 46)
+                    .padding(.horizontal, 14)
+                    .frame(height: 46)
                     .glassControl(cornerRadius: 23)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
 
             Button {
                 confirmDelete = true
             } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.45))
-                    .frame(width: 46, height: 46)
+                Label("删除", systemImage: "trash")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.danger)
+                    .padding(.horizontal, 14)
+                    .frame(height: 46)
                     .glassControl(cornerRadius: 23)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
     }
 
     private var workingOverlay: some View {
