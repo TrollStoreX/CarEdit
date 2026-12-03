@@ -62,6 +62,7 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.trollstorex.caredit.car</string>
+				<string>public.data</string>
 			</array>
 		</dict>
 	</array>

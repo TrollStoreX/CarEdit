@@ -1,19 +1,34 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryStore
 
     @State private var path = NavigationPath()
     @State private var query = ""
-    @State private var showImporter = false
-    @State private var showSettings = false
+    @State private var activeSheet: LibrarySheet?
     @State private var sortOrder: SortOrder = .recent
     @State private var renameTarget: CarDocument?
     @State private var renameText = ""
     @State private var deleteTarget: CarDocument?
-    @State private var shareItem: ShareItem?
+    @State private var isImporting = false
     @State private var toast: String?
+
+    /// One sheet slot for the whole screen. Several sibling `.sheet` modifiers on the
+    /// same view fight each other in SwiftUI, which is one reason a picker can open
+    /// and then never report anything back.
+    enum LibrarySheet: Identifiable {
+        case importer
+        case settings
+        case share(URL)
+
+        var id: String {
+            switch self {
+            case .importer: return "importer"
+            case .settings: return "settings"
+            case .share(let url): return "share-\(url.path)"
+            }
+        }
+    }
 
     enum SortOrder: String, CaseIterable, Identifiable {
         case recent, name, size
@@ -39,6 +54,9 @@ struct LibraryView: View {
             ZStack {
                 AuroraBackground()
                 scrollContent
+                if isImporting {
+                    importingOverlay
+                }
             }
             .navigationTitle("资源目录")
             .navigationBarTitleDisplayMode(.large)
@@ -47,25 +65,8 @@ struct LibraryView: View {
                 CatalogBrowserView(document: document)
             }
             .toolbar { toolbarContent }
-            .fileImporter(
-                isPresented: $showImporter,
-                allowedContentTypes: [.data],
-                allowsMultipleSelection: true
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    library.importFiles(at: urls)
-                    if let error = library.lastError { present(error: error) }
-                    else if !urls.isEmpty { toast = "已导入 \(urls.count) 个文件" }
-                case .failure(let error):
-                    present(error: error.localizedDescription)
-                }
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsView()
-            }
-            .sheet(item: $shareItem) { item in
-                ShareSheet(item: item)
+            .sheet(item: $activeSheet) { sheet in
+                sheetContent(sheet)
             }
             .alert("重命名", isPresented: Binding(
                 get: { renameTarget != nil },
@@ -101,13 +102,71 @@ struct LibraryView: View {
             }
             .toast($toast, symbol: "square.and.arrow.down.fill", tint: Theme.mint)
             .onOpenURL { url in
-                if let document = library.adoptFile(at: url) {
-                    toast = "已导入 \(document.name)"
-                    path.append(document)
-                }
+                library.receive(url)
+                if let error = library.lastError { toast = error }
             }
-            .onAppear { library.refresh() }
+            .onAppear {
+                library.importInboxIfNeeded()
+                library.refresh()
+            }
         }
+    }
+
+    // MARK: Sheets
+
+    @ViewBuilder
+    private func sheetContent(_ sheet: LibrarySheet) -> some View {
+        switch sheet {
+        case .importer:
+            DocumentPicker(allowedExtensions: ["car"]) { urls in
+                activeSheet = nil
+                handlePickedFiles(urls)
+            } onCancel: {
+                activeSheet = nil
+            }
+            .ignoresSafeArea()
+
+        case .settings:
+            SettingsView()
+
+        case .share(let url):
+            ShareSheet(item: ShareItem(url: url))
+        }
+    }
+
+    private func handlePickedFiles(_ urls: [URL]) {
+        guard !urls.isEmpty else {
+            toast = "没有选择任何文件"
+            return
+        }
+        isImporting = true
+        // Let the picker finish dismissing before the copy work starts.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            let count = library.importFiles(at: urls)
+            isImporting = false
+            if count > 0 {
+                toast = "已导入 \(count) 个文件"
+            } else if let error = library.lastError {
+                toast = error
+            } else {
+                toast = "只能导入 .car 资源目录文件"
+            }
+        }
+    }
+
+    private var importingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.42).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView().tint(.white)
+                Text("正在导入…")
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+            .padding(26)
+            .glassPanel(cornerRadius: 22)
+        }
+        .transition(.opacity)
     }
 
     // MARK: Content
@@ -164,7 +223,7 @@ struct LibraryView: View {
                 }
                 Spacer(minLength: 0)
                 Button {
-                    showImporter = true
+                    activeSheet = .importer
                 } label: {
                     Label("导入", systemImage: "plus")
                 }
@@ -229,7 +288,7 @@ struct LibraryView: View {
                 .lineSpacing(3)
 
             Button {
-                showImporter = true
+                activeSheet = .importer
             } label: {
                 Label("选择 .car 文件", systemImage: "folder.badge.plus")
             }
@@ -305,7 +364,7 @@ struct LibraryView: View {
     @ViewBuilder
     private func rowMenu(for document: CarDocument) -> some View {
         Button {
-            shareItem = ShareItem(url: document.url)
+            activeSheet = .share(document.url)
         } label: {
             Label("分享 / 导出 .car", systemImage: "square.and.arrow.up")
         }
@@ -346,6 +405,7 @@ struct LibraryView: View {
                 }
                 Divider()
                 Button {
+                    library.importInboxIfNeeded()
                     library.refresh()
                     toast = "已刷新"
                 } label: {
@@ -357,14 +417,10 @@ struct LibraryView: View {
         }
         ToolbarItem(placement: .navigationBarTrailing) {
             Button {
-                showSettings = true
+                activeSheet = .settings
             } label: {
                 Image(systemName: "gearshape")
             }
         }
-    }
-
-    private func present(error: String) {
-        toast = error
     }
 }

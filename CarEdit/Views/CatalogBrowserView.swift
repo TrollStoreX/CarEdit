@@ -17,13 +17,25 @@ struct CatalogBrowserView: View {
     @State private var query = ""
     @State private var selectedType: RenditionType?
     @State private var layout: LayoutMode = .grid
-    @State private var selection: RenditionSelection?
-    @State private var shareItem: ShareItem?
+    @State private var activeSheet: BrowserSheet?
+    @State private var loadedModification: Date?
     @State private var isExporting = false
     @State private var toast: String?
 
     enum LayoutMode {
         case grid, list
+    }
+
+    enum BrowserSheet: Identifiable {
+        case rendition(RenditionSelection)
+        case share(URL)
+
+        var id: String {
+            switch self {
+            case .rendition(let selection): return "rendition-\(selection.id.uuidString)"
+            case .share(let url): return "share-\(url.path)"
+            }
+        }
     }
 
     var body: some View {
@@ -35,17 +47,19 @@ struct CatalogBrowserView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索资源名称")
-        .sheet(item: $selection, onDismiss: { load() }) { selection in
-            if let catalog {
-                RenditionDetailView(
-                    rendition: selection.rendition,
-                    catalog: catalog,
-                    fileURL: document.url
-                )
+        .sheet(item: $activeSheet, onDismiss: { reloadIfChanged() }) { sheet in
+            switch sheet {
+            case .rendition(let selection):
+                if let catalog {
+                    RenditionDetailView(
+                        rendition: selection.rendition,
+                        catalog: catalog,
+                        fileURL: document.url
+                    )
+                }
+            case .share(let url):
+                ShareSheet(item: ShareItem(url: url))
             }
-        }
-        .sheet(item: $shareItem) { item in
-            ShareSheet(item: item)
         }
         .toast($toast)
         .onAppear { if catalog == nil { load() } }
@@ -220,7 +234,7 @@ struct CatalogBrowserView: View {
 
     private func renditionCell(_ rendition: Rendition) -> some View {
         Button {
-            selection = RenditionSelection(rendition: rendition)
+            activeSheet = .rendition(RenditionSelection(rendition: rendition))
         } label: {
             VStack(spacing: 7) {
                 ZStack {
@@ -263,7 +277,7 @@ struct CatalogBrowserView: View {
 
     private func renditionRow(_ rendition: Rendition) -> some View {
         Button {
-            selection = RenditionSelection(rendition: rendition)
+            activeSheet = .rendition(RenditionSelection(rendition: rendition))
         } label: {
             HStack(spacing: 12) {
                 ZStack {
@@ -344,7 +358,7 @@ struct CatalogBrowserView: View {
             .buttonStyle(.plain)
 
             Button {
-                shareItem = ShareItem(url: document.url)
+                activeSheet = .share(document.url)
             } label: {
                 Label("分享", systemImage: "square.and.arrow.up")
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
@@ -389,9 +403,17 @@ struct CatalogBrowserView: View {
             case .success(let catalog):
                 self.catalog = catalog
                 self.sections = catalog.sections
+                self.loadedModification = try? document.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             case .failure(let error):
                 self.loadError = error.localizedDescription
             }
+        }
+    }
+
+    private func reloadIfChanged() {
+        let current = try? document.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        if current != loadedModification {
+            load()
         }
     }
 
@@ -402,7 +424,7 @@ struct CatalogBrowserView: View {
             isExporting = false
             switch result {
             case .success(let folder):
-                shareItem = ShareItem(url: folder)
+                activeSheet = .share(folder)
                 toast = "已导出到 App 的导出目录"
             case .failure(let error):
                 toast = "导出失败：\(error.localizedDescription)"
@@ -420,14 +442,14 @@ struct CatalogBrowserView: View {
         }
 
         Button {
-            selection = RenditionSelection(rendition: rendition)
+            activeSheet = .rendition(RenditionSelection(rendition: rendition))
         } label: {
             Label("查看详情", systemImage: "info.circle")
         }
 
         if rendition.isEditable {
             Button {
-                selection = RenditionSelection(rendition: rendition)
+                activeSheet = .rendition(RenditionSelection(rendition: rendition))
             } label: {
                 Label("替换图片", systemImage: "photo.badge.arrow.down")
             }
@@ -465,7 +487,7 @@ struct CatalogBrowserView: View {
                 }
                 Divider()
                 Button {
-                    shareItem = ShareItem(url: document.url)
+                    activeSheet = .share(document.url)
                 } label: {
                     Label("分享 .car", systemImage: "square.and.arrow.up")
                 }

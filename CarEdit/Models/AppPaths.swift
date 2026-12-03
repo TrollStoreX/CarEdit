@@ -14,8 +14,13 @@ enum AppPaths {
         documents.appendingPathComponent("CarEdit Exports", isDirectory: true)
     }
 
+    /// Where iOS drops files handed over by other apps ("Copy to CarEdit").
+    static var inbox: URL {
+        documents.appendingPathComponent("Inbox", isDirectory: true)
+    }
+
     static func createDirectoriesIfNeeded() {
-        for url in [library, exports] {
+        for url in [library, exports, inbox] {
             try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         }
     }
