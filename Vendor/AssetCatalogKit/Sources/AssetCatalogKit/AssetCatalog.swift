@@ -424,7 +424,10 @@ public extension AssetCatalog {
         guard let originalKey = rendition.renditionKeyList() else {
             throw AssetCatalogError.itemNotFoundInStorage
         }
-        let keyData = themeStore.convertRenditionKey(toKeyData: originalKey)
+        let optionalKeyData: Data? = themeStore.convertRenditionKey(toKeyData: originalKey)
+        guard let keyData = optionalKeyData else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
         try Self.writeImageRendition(rendition, image: newImage, carKey: keyData, themeStore: themeStore, into: keyStore)
         guard keyStore.writeToDisk(compact: true) else {
             throw AssetCatalogError.unableToWriteCatalog(destinationURL)
@@ -438,7 +441,10 @@ public extension AssetCatalog {
         guard let originalKey = rendition.renditionKeyList() else {
             throw AssetCatalogError.itemNotFoundInStorage
         }
-        let keyData = themeStore.convertRenditionKey(toKeyData: originalKey)
+        let optionalKeyData: Data? = themeStore.convertRenditionKey(toKeyData: originalKey)
+        guard let keyData = optionalKeyData else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
         keyStore.removeAsset(forKey: keyData)
         guard keyStore.writeToDisk(compact: true) else {
             throw AssetCatalogError.unableToWriteCatalog(destinationURL)
@@ -471,13 +477,17 @@ public extension AssetCatalog {
             keyList = linkedTokens
         }
 
-        var keyData = themeStore.convertRenditionKey(toKeyData: keyList)
+        var optionalKeyData: Data? = themeStore.convertRenditionKey(toKeyData: keyList)
         if isInternalLink {
             let linkedKeyList = rendition.linkingToRendition()?.keyList()
             if let linkedKeyList {
-                keyData = themeStore.convertRenditionKey(toKeyData: linkedKeyList)
+                optionalKeyData = themeStore.convertRenditionKey(toKeyData: linkedKeyList)
             }
-            let data = storage.asset(forKey: keyData)
+        }
+        guard let keyData = optionalKeyData else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
+        if isInternalLink, let data = storage.asset(forKey: keyData) {
             if CUIThemeRendition.instancesRespond(to: NSSelectorFromString("initWithCSIData:forKey:version:")) {
                 if let rebuilt = CUIThemeRendition(csiData: data, forKey: keyList, version: 0) {
                     rendition = rebuilt
