@@ -23,6 +23,14 @@ struct CatalogBrowserView: View {
     @State private var isExporting = false
     @State private var toast: String?
 
+    // Long-press scrubber: the native indicator is visual only in SwiftUI.
+    @State private var isScrubbing = false
+    @State private var scrubIndex = 0
+    @State private var scrubSection = ""
+    @State private var scrubSymbol = "square.grid.2x2"
+    @State private var lastScrollStamp = Date.distantPast
+    private static let scrubHaptic = UIImpactFeedbackGenerator(style: .soft)
+
     enum LayoutMode {
         case grid, list
     }
@@ -104,6 +112,7 @@ struct CatalogBrowserView: View {
     }
 
     private var browserContent: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(spacing: 14) {
                 filterBar
@@ -125,8 +134,15 @@ struct CatalogBrowserView: View {
             .padding(.bottom, 110)
             .padding(.top, 4)
         }
-        // Native UIScrollView indicator: fades in while scrolling, long-press to drag.
+        // Native indicator fades in while scrolling; the right-edge handle adds the
+        // long-press-and-drag behaviour SwiftUI's ScrollView does not provide.
         .scrollIndicators(.automatic)
+        .overlay(alignment: .trailing) {
+            scrubHandle(proxy: proxy)
+        }
+        .overlay(alignment: .topTrailing) {
+            scrubBubble
+        }
         .overlay(alignment: .bottom) {
             bottomBar
         }
@@ -134,6 +150,7 @@ struct CatalogBrowserView: View {
             if isExporting {
                 exportingOverlay
             }
+        }
         }
     }
 
@@ -384,6 +401,119 @@ struct CatalogBrowserView: View {
             .glassPanel(cornerRadius: 22)
         }
         .transition(.opacity)
+    }
+
+    // MARK: Long-press scrubber
+
+    private var scrubItems: [Rendition] {
+        filteredSections.flatMap(\.items)
+    }
+
+    private func scrubHandle(proxy: ScrollViewProxy) -> some View {
+        GeometryReader { geo in
+            let height = max(geo.size.height, 1)
+            let items = scrubItems
+            let thumbHeight: CGFloat = 56
+            let progress = items.count > 1
+                ? CGFloat(min(max(scrubIndex, 0), items.count - 1)) / CGFloat(items.count - 1)
+                : 0
+
+            ZStack(alignment: .top) {
+                Color.clear
+                if isScrubbing {
+                    Capsule()
+                        .fill(Theme.textSecondary.opacity(0.55))
+                        .frame(width: 4, height: thumbHeight)
+                        .offset(y: progress * max(0, height - thumbHeight))
+                        .shadow(color: .black.opacity(0.15), radius: 3)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                LongPressGesture(minimumDuration: 0.22)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .onChanged { value in
+                        switch value {
+                        case .first(true):
+                            beginScrubIfNeeded()
+                        case .second(true, let drag):
+                            beginScrubIfNeeded()
+                            if let drag {
+                                scrub(to: min(max(drag.location.y / height, 0), 1), proxy: proxy)
+                            }
+                        default:
+                            break
+                        }
+                    }
+                    .onEnded { _ in
+                        isScrubbing = false
+                    }
+            )
+        }
+        .frame(width: 24)
+        .padding(.top, 8)
+        .padding(.bottom, 96)
+        .opacity(scrubItems.count > 12 ? 1 : 0)
+        .allowsHitTesting(scrubItems.count > 12)
+    }
+
+    @ViewBuilder
+    private var scrubBubble: some View {
+        if isScrubbing, !scrubItems.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: scrubSymbol)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.accent)
+                Text("\(scrubSection) · \(scrubIndex + 1) / \(scrubItems.count)")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                    .monospacedDigit()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .dialogPanel(cornerRadius: 14)
+            .padding(.trailing, 38)
+            .padding(.top, 6)
+            .transition(.opacity)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func beginScrubIfNeeded() {
+        guard !isScrubbing else { return }
+        isScrubbing = true
+        Self.scrubHaptic.prepare()
+    }
+
+    private func scrub(to fraction: CGFloat, proxy: ScrollViewProxy) {
+        let items = scrubItems
+        guard !items.isEmpty else { return }
+        let count = items.count
+        let index = min(count - 1, max(0, Int((fraction * CGFloat(count - 1)).rounded())))
+        scrubIndex = index
+
+        var offset = 0
+        var title = items[index].type.title
+        var symbol = items[index].type.symbolName
+        for section in filteredSections {
+            if index < offset + section.items.count {
+                title = section.type.title
+                symbol = section.type.symbolName
+                break
+            }
+            offset += section.items.count
+        }
+        if title != scrubSection {
+            scrubSection = title
+            scrubSymbol = symbol
+            Self.scrubHaptic.impactOccurred(intensity: 0.55)
+        }
+
+        let now = Date()
+        if now.timeIntervalSince(lastScrollStamp) >= 0.055 {
+            lastScrollStamp = now
+            proxy.scrollTo(items[index].identity, anchor: .center)
+        }
     }
 
     // MARK: Actions

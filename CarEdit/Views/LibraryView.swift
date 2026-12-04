@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryStore
@@ -348,42 +347,53 @@ struct LibraryView: View {
             }
             .buttonStyle(.plain)
 
-            UIKitMenuButton(
-                menu: makeRowMenu(for: document),
-                systemImage: "ellipsis",
-                tint: UIColor(Theme.textSecondary)
-            )
-            .frame(width: 34, height: 44)
+            Menu {
+                rowMenu(for: document)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 34, height: 44)
+                    .contentShape(Rectangle())
+            }
         }
         .padding(.vertical, 10)
         .padding(.leading, 12)
         .padding(.trailing, 4)
         .glassPanel(cornerRadius: 22)
         .cardStroke(22)
+        .contextMenu { rowMenu(for: document) }
     }
 
-    private func makeRowMenu(for document: CarDocument) -> UIMenu {
-        UIMenu(children: [
-            UIAction(title: "分享 / 导出 .car",
-                     image: UIImage(systemName: "square.and.arrow.up")) { _ in
-                SharePresenter.present(document.url)
-            },
-            UIAction(title: "重命名",
-                     image: UIImage(systemName: "pencil")) { _ in
-                renameTarget = document
-                renameText = document.displayName
-            },
-            UIAction(title: "复制副本",
-                     image: UIImage(systemName: "doc.on.doc")) { _ in
-                library.duplicate(document)
-                toast = "已复制一份"
-            },
-            UIAction(title: "删除",
-                     image: UIImage(systemName: "trash"),
-                     attributes: .destructive) { _ in
-                deleteTarget = document
-            }
-        ])
+    @ViewBuilder
+    private func rowMenu(for document: CarDocument) -> some View {
+        Button {
+            SharePresenter.present(document.url)
+        } label: {
+            Label("分享 / 导出 .car", systemImage: "square.and.arrow.up")
+        }
+
+        Button {
+            renameTarget = document
+            renameText = document.displayName
+        } label: {
+            Label("重命名", systemImage: "pencil")
+        }
+
+        Button {
+            library.duplicate(document)
+            toast = "已复制一份"
+        } label: {
+            Label("复制副本", systemImage: "doc.on.doc")
+        }
+
+        Divider()
+
+        Button(role: .destructive) {
+            deleteTarget = document
+        } label: {
+            Label("删除", systemImage: "trash")
+        }
     }
 
     // MARK: Toolbar
