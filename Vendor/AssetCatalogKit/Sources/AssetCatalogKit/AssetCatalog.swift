@@ -114,12 +114,43 @@ public final class Rendition {
         self.cuiRend = rendition
         self.namedLookup = namedLookup
         self.type = kind
-        self.name = kind == .icon ? rendition.name() : namedLookup.name
 
-        let element = namedLookup.key.themeElement
-        let part = namedLookup.key.themePart
+        // Icons often expose an empty rendition name; fall back to the lookup name so
+        // the row is still searchable (e.g. WeChat's AppIcon_1024.png).
+        let preferred = kind == .icon ? rendition.name() : namedLookup.name
+        self.name = preferred.isEmpty ? namedLookup.name : preferred
+
+        let key = namedLookup.key
+        let element = key.themeElement
+        let part = key.themePart
         let scale = Int(rendition.scale() * 100)
-        self.identity = "\(namedLookup.name)|\(element)|\(part)|\(scale)|\(kind.rawValue)"
+        let keyString = "\(namedLookup.name)|\(element)|\(part)|\(scale)|\(kind.rawValue)"
+        self.storageKey = keyString
+
+        // `identity` must be unique per rendition: an AppIcon family shares name,
+        // element, part and scale and only differs by idiom / subtype / appearance.
+        // Colliding ids make ForEach drop rows, which is why some icons never showed up.
+        self.identity = [
+            keyString,
+            String(key.themeIdiom),
+            String(key.themeSubtype),
+            String(key.themeAppearance),
+            String(key.themeSize),
+            String(key.themeValue),
+            String(UInt(bitPattern: ObjectIdentifier(namedLookup).hashValue))
+        ].joined(separator: "#")
+    }
+
+    /// Human readable rendition key shown in the details screen.
+    public let storageKey: String
+
+    /// Matches the query against every name this rendition is known by.
+    public func matches(_ query: String) -> Bool {
+        guard !query.isEmpty else { return true }
+        if name.localizedCaseInsensitiveContains(query) { return true }
+        if namedLookup.name.localizedCaseInsensitiveContains(query) { return true }
+        if cuiRend.name().localizedCaseInsensitiveContains(query) { return true }
+        return false
     }
 
     /// Decoded image, or nil for non-image renditions. Result is cached per rendition.

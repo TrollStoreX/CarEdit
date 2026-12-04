@@ -155,9 +155,7 @@ struct CatalogBrowserView: View {
     private var filteredSections: [CatalogSection] {
         sections.compactMap { section in
             guard selectedType == nil || section.type == selectedType else { return nil }
-            let items = section.items.filter {
-                query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
-            }
+            let items = section.items.filter { $0.matches(query) }
             return items.isEmpty ? nil : CatalogSection(type: section.type, items: items)
         }
     }

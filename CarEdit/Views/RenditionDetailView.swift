@@ -105,7 +105,7 @@ struct RenditionDetailView: View {
             VStack(spacing: 0) {
                 detailRow("资源名称", rendition.name)
                 Divider().overlay(Theme.hairline)
-                detailRow("标识键", rendition.identity)
+                detailRow("标识键", rendition.storageKey)
                 Divider().overlay(Theme.hairline)
                 detailRow("可编辑", isEditable ? "支持替换图片" : "只读（\(rendition.type.title)）")
                 if let color = displayColor {
