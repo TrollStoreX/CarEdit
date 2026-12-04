@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>CarEdit 浏览页 · 筛选条改版</title>
+<style>
+  *{box-sizing:border-box;-webkit-font-smoothing:antialiased}
+  body{margin:0;padding:44px 30px;background:#0b0d14;display:flex;gap:52px;justify-content:center;
+       font-family:-apple-system,"SF Pro Rounded","PingFang SC",system-ui,sans-serif}
+  .stage{display:flex;flex-direction:column;gap:12px;align-items:center}
+  .caption{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#7c86a3}
+  .phone{width:390px;height:560px;border-radius:40px;overflow:hidden;position:relative;
+         box-shadow:0 34px 70px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.08)}
+  .blob{position:absolute;border-radius:50%;filter:blur(80px)}
+  .navbar{padding:44px 18px 6px;text-align:center;font-size:15px;font-weight:600}
+  .body{padding:6px 16px 0;position:relative}
+  .chips{display:flex;gap:8px;overflow:hidden;padding:4px 0 6px}
+  .chip{font-size:13px;font-weight:500;padding:7px 12px;border-radius:99px;display:flex;align-items:center;gap:5px;white-space:nowrap}
+  .chip .ico{font-size:11px}
+  .chip.sel{font-weight:600}
+  .section{display:flex;align-items:center;gap:8px;padding:12px 2px 6px}
+  .section .t{font-size:14px;font-weight:600}
+  .section .n{font-size:11px;font-weight:700;padding:2px 6px;border-radius:99px}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;padding-top:4px}
+  .cell{border-radius:16px;padding:7px;display:flex;flex-direction:column;gap:6px}
+  .thumb{height:66px;border-radius:12px;position:relative;overflow:hidden}
+  .checker{position:absolute;inset:0;background-image:
+      linear-gradient(45deg,rgba(0,0,0,.06) 25%,transparent 25%,transparent 75%,rgba(0,0,0,.06) 75%),
+      linear-gradient(45deg,rgba(0,0,0,.06) 25%,transparent 25%,transparent 75%,rgba(0,0,0,.06) 75%);
+      background-size:14px 14px;background-position:0 0,7px 7px}
+  .glyph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:24px}
+  .name{font-size:11px;font-weight:600;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .slider{position:absolute;right:6px;top:150px;width:22px;height:230px;display:flex;align-items:center;justify-content:center}
+  .track{position:absolute;width:2px;height:190px;border-radius:2px}
+  .knob{position:absolute;width:18px;height:18px;border-radius:50%;top:96px;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+  .bottombar{position:absolute;left:16px;right:16px;bottom:14px;height:54px;border-radius:22px;display:flex;align-items:center;padding:0 14px;gap:10px}
+  .stat{font-size:12px;font-weight:600}
+  .pill{margin-left:auto;font-size:12px;font-weight:600;padding:8px 14px;border-radius:99px;background:linear-gradient(135deg,#6194ff,#3d5cf2);color:#fff}
+
+  /* dark */
+  .dark{background:#090b16}
+  .dark .b1{width:360px;height:360px;left:-110px;top:-90px;background:rgba(97,148,255,.55)}
+  .dark .b2{width:300px;height:300px;right:-100px;top:-20px;background:rgba(97,230,209,.26)}
+  .dark .navbar{color:rgba(255,255,255,.95)}
+  .dark .chip{color:rgba(255,255,255,.62);background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 .7px rgba(255,255,255,.07)}
+  .dark .chip.sel{color:rgba(0,0,0,.86);background:rgba(255,255,255,.92)}
+  .dark .section .t{color:rgba(255,255,255,.95)}
+  .dark .section .n{color:rgba(255,255,255,.38);background:rgba(255,255,255,.08)}
+  .dark .cell{background:rgba(255,255,255,.055);box-shadow:inset 0 0 0 .7px rgba(255,255,255,.07)}
+  .dark .name{color:rgba(255,255,255,.9)}
+  .dark .track{background:rgba(255,255,255,.14)}
+  .dark .knob{background:#fff}
+  .dark .bottombar{background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 .8px rgba(255,255,255,.08)}
+  .dark .stat{color:rgba(255,255,255,.9)}
+  .dark .sub{color:rgba(255,255,255,.36)}
+
+  /* light */
+  .light{background:#f3f6ff}
+  .light .b1{width:360px;height:360px;left:-110px;top:-90px;background:rgba(97,148,255,.30)}
+  .light .b2{width:300px;height:300px;right:-100px;top:-20px;background:rgba(97,230,209,.24)}
+  .light .navbar{color:#171c30}
+  .light .chip{color:#4f596f;background:rgba(0,0,0,.05);box-shadow:inset 0 0 0 .7px rgba(0,0,0,.05)}
+  .light .chip.sel{color:#fff;background:#1c2440}
+  .light .section .t{color:#171c30}
+  .light .section .n{color:#787f94;background:rgba(0,0,0,.05)}
+  .light .cell{background:rgba(255,255,255,.66);box-shadow:inset 0 0 0 .7px rgba(0,0,0,.05)}
+  .light .name{color:#171c30}
+  .light .track{background:rgba(0,0,0,.12)}
+  .light .knob{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+  .light .bottombar{background:rgba(255,255,255,.66);box-shadow:inset 0 0 0 .8px rgba(0,0,0,.05)}
+  .light .stat{color:#171c30}
+  .light .sub{color:#787f94}
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <div class="caption">Dark · 改后</div>
+  <div class="phone dark">
+    <div class="blob b1"></div><div class="blob b2"></div>
+    <div class="navbar">微信</div>
+    <div class="body">
+      <div class="chips">
+        <div class="chip sel"><span class="ico">▦</span>全部</div>
+        <div class="chip"><span class="ico">▤</span>图片 3139</div>
+        <div class="chip"><span class="ico">◈</span>图标 6</div>
+        <div class="chip"><span class="ico">▥</span>图片集 431</div>
+      </div>
+      <div class="section">
+        <span style="color:#6194ff;font-size:12px;font-weight:700">▤</span>
+        <span class="t">图片</span><span class="n">123</span>
+      </div>
+      <div class="grid">
+        <div class="cell"><div class="thumb"><div class="checker"></div><div class="glyph">🖼</div></div><div class="name">bg_home</div></div>
+        <div class="cell"><div class="thumb"><div class="checker"></div><div class="glyph">🎨</div></div><div class="name">icon_chat</div></div>
+        <div class="cell"><div class="thumb"><div class="checker"></div><div class="glyph">📷</div></div><div class="name">btn_camera</div></div>
+        <div class="cell"><div class="thumb"><div class="checker"></div><div class="glyph">🔔</div></div><div class="name">badge_new</div></div>
+      </div>
+    </div>
+    <div class="slider"><div class="track"></div><div class="knob"></div></div>
+    <div class="bottombar"><div class="stat">168 个资源<br><span class="sub" style="font-size:10px">32.4 MB</span></div><div class="pill">分享</div></div>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="caption">Light · 改后</div>
+  <div class="phone light">
+    <div class="blob b1"></div><div class="blob b2"></div>
+    <div class="navbar">微信</div>
+    <div class="body">
+      <div class="chips">
+        <div class="chip sel"><span class="ico">▦</span>全部</div>
+        <div class="chip"><span class="ico">▤</span>图片 3139</div>
+        <div class="chip"><span class="ico">◈</span>图标 6</div>
+        <div class="chip"><span class="ico">▥</span>图片集 431</div>
+      </div>
+      <div class="section">
+        <span style="color:#6194ff;font-size:12px;font-weight:700">▤</span>
+        <span class="t">图片</span><span class="n">123</span>
+      </div>
+      <div class="grid">
+        <div class="cell"><div class="thumb"><div class="checker"></div><div class="glyph">🖼</div></div><div class="name">bg_home</div></div>
+        <div class="cell"><div class="thumb"><div class="checker"></div><div class="glyph">🎨</div></div><div class="name">icon_chat</div></div>
+        <div class="cell"><div class="thumb"><div class="checker"></div><div class="glyph">📷</div></div><div class="name">btn_camera</div></div>
+        <div class="cell"><div class="thumb"><div class="checker"></div><div class="glyph">🔔</div></div><div class="name">badge_new</div></div>
+      </div>
+    </div>
+    <div class="slider"><div class="track"></div><div class="knob"></div></div>
+    <div class="bottombar"><div class="stat">168 个资源<br><span class="sub" style="font-size:10px">32.4 MB</span></div><div class="pill">分享</div></div>
+  </div>
+</div>
+
+</body>
+</html>

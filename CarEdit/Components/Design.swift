@@ -140,6 +140,16 @@ extension View {
             .overlay(shape.strokeBorder(Theme.cardStroke, lineWidth: 0.8))
     }
 
+    /// Frosted card for dialogs that contain buttons. Material instead of `glassEffect`:
+    /// glass layers have been swallowing taps on this iOS build.
+    func dialogPanel(cornerRadius: CGFloat = 24) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return self
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.strokeBorder(Theme.cardStroke, lineWidth: 0.8))
+            .shadow(color: .black.opacity(0.28), radius: 30, y: 12)
+    }
+
     func cardStroke(_ cornerRadius: CGFloat = 24) -> some View {
         overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)

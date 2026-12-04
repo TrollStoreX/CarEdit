@@ -5,12 +5,18 @@ import UIKit
 struct CarEditApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var library = LibraryStore.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             LibraryView()
                 .environmentObject(library)
                 .tint(Theme.accent)
+                .onChange(of: scenePhase) { phase in
+                    // A file shared from another app lands in Documents/Inbox while we are
+                    // in the background; pick it up as soon as we come back.
+                    if phase == .active { library.importPendingFilesIfNeeded() }
+                }
         }
     }
 }
@@ -22,7 +28,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        LibraryStore.shared.importInboxIfNeeded()
+        LibraryStore.shared.importPendingFilesIfNeeded()
         return true
     }
 
@@ -36,6 +42,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {
-        LibraryStore.shared.importInboxIfNeeded()
+        LibraryStore.shared.importPendingFilesIfNeeded()
     }
 }

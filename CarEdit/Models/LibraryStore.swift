@@ -12,10 +12,15 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var documents: [CarDocument] = []
     @Published private(set) var thumbnails: [String: UIImage] = [:]
     @Published var lastError: String?
+    @Published var inboxNotice: String?
+    @Published private(set) var lastOpenURLDescription: String
+
+    private static let lastOpenURLKey = "CarEditLastOpenURL"
 
     init() {
+        lastOpenURLDescription = UserDefaults.standard.string(forKey: Self.lastOpenURLKey) ?? "尚未收到"
         AppPaths.createDirectoriesIfNeeded()
-        importInboxIfNeeded()
+        importPendingFilesIfNeeded()
         refresh()
     }
 
@@ -73,8 +78,14 @@ final class LibraryStore: ObservableObject {
                 try FileManager.default.copyItem(at: url, to: destination)
                 copied = true
             } catch {
-                copied = false
-                failure = error.localizedDescription
+                // Security-scoped URLs handed over by another app often refuse a plain
+                // copy; going through NSFileCoordinator is the documented way to read them.
+                if Self.copyUsingCoordinator(from: url, to: destination) {
+                    copied = true
+                } else {
+                    copied = false
+                    failure = error.localizedDescription
+                }
             }
             if didStart { url.stopAccessingSecurityScopedResource() }
 
@@ -97,24 +108,36 @@ final class LibraryStore: ObservableObject {
         return imported
     }
 
-    /// Anything the system dropped into Documents/Inbox (share sheet, "Copy to CarEdit").
-    func importInboxIfNeeded() {
-        let inbox = AppPaths.inbox
-        guard let contents = try? FileManager.default.contentsOfDirectory(
-            at: inbox,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) else { return }
+    /// Picks up `.car` files that arrived from outside the library:
+    /// - Documents/Inbox, where iOS drops files handed over by other apps
+    /// - Documents itself, where the user can drag files through the Files app
+    func importPendingFilesIfNeeded() {
+        var candidates: [URL] = []
+        for directory in [AppPaths.inbox, AppPaths.documents] {
+            guard let contents = try? FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+            candidates += contents.filter { $0.pathExtension.lowercased() == "car" }
+        }
 
-        let cars = contents.filter { $0.pathExtension.lowercased() == "car" }
-        guard !cars.isEmpty else { return }
-        _ = importFiles(at: cars)
+        guard !candidates.isEmpty else { return }
+        let imported = importFiles(at: candidates)
+        if imported > 0 {
+            inboxNotice = "已导入 \(imported) 个 .car"
+        }
     }
 
     /// Called by the app delegate *and* SwiftUI's onOpenURL when another app hands us
     /// a document. Both may fire for the same URL; the short-lived set below keeps the
     /// file from being imported twice.
     func receive(_ url: URL) {
+        let stamp = Self.timestamp()
+        let description = "\(stamp) · \(url.lastPathComponent)"
+        UserDefaults.standard.set(description, forKey: Self.lastOpenURLKey)
+        lastOpenURLDescription = description
+
         let key = url.standardizedFileURL.path
         if recentlyHandled.contains(key) { return }
         recentlyHandled.insert(key)
@@ -130,6 +153,34 @@ final class LibraryStore: ObservableObject {
     }
 
     private var recentlyHandled = Set<String>()
+
+    /// Counts used by the receiver diagnostics screen.
+    func pendingFileCounts() -> (inbox: Int, documents: Int, library: Int) {
+        func count(in directory: URL) -> Int {
+            let contents = (try? FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            )) ?? []
+            return contents.filter { $0.pathExtension.lowercased() == "car" }.count
+        }
+        return (count(in: AppPaths.inbox), count(in: AppPaths.documents), count(in: AppPaths.library))
+    }
+
+    nonisolated static func timestamp() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd HH:mm:ss"
+        return formatter.string(from: Date())
+    }
+
+    nonisolated static func copyUsingCoordinator(from source: URL, to destination: URL) -> Bool {
+        var coordinatorError: NSError?
+        var success = false
+        NSFileCoordinator().coordinate(readingItemAt: source, options: [.withoutChanges], error: &coordinatorError) { coordinatedURL in
+            success = (try? FileManager.default.copyItem(at: coordinatedURL, to: destination)) != nil
+        }
+        return success
+    }
 
     nonisolated static func uniqueDestination(for filename: String, in directory: URL) -> URL {
         let base = (filename as NSString).deletingPathExtension

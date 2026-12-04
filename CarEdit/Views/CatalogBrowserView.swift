@@ -25,6 +25,7 @@ struct CatalogBrowserView: View {
 
     // Fast-scrub state
     @State private var isScrubbing = false
+    @State private var scrubPosition: Double = 0
     @State private var scrubIndex = 0
     @State private var scrubSection = ""
     @State private var scrubSymbol = "square.grid.2x2"
@@ -69,6 +70,8 @@ struct CatalogBrowserView: View {
         }
         .toast($toast)
         .onAppear { if catalog == nil { load() } }
+        .onChange(of: query) { _ in resetScrubber() }
+        .onChange(of: selectedType) { _ in resetScrubber() }
     }
 
     // MARK: Content
@@ -119,7 +122,7 @@ struct CatalogBrowserView: View {
                 if filteredSections.isEmpty {
                     noResults
                 } else {
-                    LazyVStack(spacing: 14, pinnedViews: [.sectionHeaders]) {
+                    LazyVStack(spacing: 14) {
                         ForEach(filteredSections, id: \.type) { section in
                             Section {
                                 sectionBody(section)
@@ -130,13 +133,14 @@ struct CatalogBrowserView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, 16)
+            .padding(.trailing, 34)
             .padding(.bottom, 110)
             .padding(.top, 4)
         }
         .scrollIndicators(.hidden)
         .overlay(alignment: .trailing) {
-            fastScrubber(proxy: proxy)
+            scrubSlider(proxy: proxy)
         }
         .overlay(alignment: .topTrailing) {
             scrubBubble
@@ -212,14 +216,9 @@ struct CatalogBrowserView: View {
                 .background(Capsule().fill(Theme.controlFill))
             Spacer()
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 4)
-        .background(
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay(Theme.chrome)
-                .ignoresSafeArea(edges: .horizontal)
-        )
+        .padding(.top, 10)
+        .padding(.bottom, 2)
+        .padding(.horizontal, 2)
     }
 
     @ViewBuilder
@@ -412,52 +411,29 @@ struct CatalogBrowserView: View {
         filteredSections.flatMap(\.items)
     }
 
-    private func fastScrubber(proxy: ScrollViewProxy) -> some View {
-        GeometryReader { geo in
-            let height = max(geo.size.height, 1)
-            let items = scrubItems
-            let count = items.count
-            let thumbHeight: CGFloat = 46
-            let progress = count > 1 ? CGFloat(min(max(scrubIndex, 0), count - 1)) / CGFloat(count - 1) : 0
-            let offsetY = progress * max(0, height - thumbHeight)
-
-            ZStack(alignment: .top) {
-                Capsule()
-                    .fill(Theme.hairline)
-                    .frame(width: 3)
-                    .frame(maxHeight: .infinity)
-
-                if isScrubbing {
-                    Capsule()
-                        .fill(Theme.accent)
-                        .frame(width: 5, height: thumbHeight)
-                        .offset(y: offsetY)
-                        .shadow(color: Theme.accentDeep.opacity(0.35), radius: 6)
+    /// Native iOS slider, rotated to sit vertically on the right edge.
+    private func scrubSlider(proxy: ScrollViewProxy) -> some View {
+        Slider(
+            value: Binding(
+                get: { scrubPosition },
+                set: { newValue in
+                    scrubPosition = newValue
+                    scrub(to: CGFloat(newValue), proxy: proxy)
                 }
+            ),
+            in: 0...1,
+            onEditingChanged: { editing in
+                isScrubbing = editing
+                if editing { Self.scrubHaptic.prepare() }
             }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        if !isScrubbing {
-                            isScrubbing = true
-                            Self.scrubHaptic.prepare()
-                        }
-                        let fraction = min(max(value.location.y / height, 0), 1)
-                        scrub(to: fraction, proxy: proxy)
-                    }
-                    .onEnded { _ in
-                        isScrubbing = false
-                    }
-            )
-        }
-        .frame(width: 34)
-        .padding(.top, 10)
-        .padding(.bottom, 96)
+        )
+        .frame(width: 210, height: 40)
+        .rotationEffect(.degrees(90))
+        .frame(width: 40, height: 210)
+        .tint(Theme.accent)
         .opacity(scrubItems.count > 12 ? 1 : 0)
-        .allowsHitTesting(scrubItems.count > 12)
-        .animation(.easeInOut(duration: 0.2), value: isScrubbing)
+        .disabled(scrubItems.count <= 12)
+        .padding(.trailing, 2)
     }
 
     @ViewBuilder
@@ -515,6 +491,11 @@ struct CatalogBrowserView: View {
     }
 
     // MARK: Actions
+
+    private func resetScrubber() {
+        scrubPosition = 0
+        scrubIndex = 0
+    }
 
     private func load() {
         isLoading = true

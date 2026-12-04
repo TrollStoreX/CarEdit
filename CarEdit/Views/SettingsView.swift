@@ -28,6 +28,7 @@ struct SettingsView: View {
                     VStack(spacing: 14) {
                         aboutCard
                         diagnosticsCard
+                        receiverCard
                         usageCard
                         licenseCard
                         creatorCard
@@ -133,10 +134,57 @@ struct SettingsView: View {
         .cardStroke(22)
     }
 
+    private var receiverCard: some View {
+        let counts = LibraryStore.shared.pendingFileCounts()
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionTitleRow(title: "接收诊断", systemImage: "tray.and.arrow.down")
+
+            VStack(spacing: 0) {
+                infoRow("最近 openURL", LibraryStore.shared.lastOpenURLDescription)
+                Divider().overlay(Theme.hairline)
+                infoRow("Documents/Inbox", "\(counts.inbox) 个 .car")
+                Divider().overlay(Theme.hairline)
+                infoRow("Documents 根目录", "\(counts.documents) 个 .car")
+                Divider().overlay(Theme.hairline)
+                infoRow("资料库", "\(counts.library) 个 .car")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Theme.cardFill.opacity(0.7))
+            )
+
+            Text("从别的 App 分享时若「最近 openURL」一直是「尚未收到」，说明 iOS 没有把文件交给 CarEdit；此时可把 .car 拖进 文件 App → 我的 iPhone → CarEdit，回到 App 会自动导入。")
+                .font(.system(size: 10.5, design: .rounded))
+                .foregroundStyle(Theme.textTertiary)
+                .lineSpacing(2)
+        }
+        .padding(16)
+        .glassPanel(cornerRadius: 22)
+        .cardStroke(22)
+    }
+
+    private func infoRow(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(title)
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
+                .truncationMode(.middle)
+        }
+        .padding(.vertical, 8)
+    }
+
     private var usageCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitleRow(title: "怎么用", systemImage: "sparkles")
-            tip("1", "从文件 App 导入 .car，或直接 AirDrop 给 CarEdit。")
+            tip("1", "从文件 App 导入 .car；也可以把 .car 拖进 文件 App → 我的 iPhone → CarEdit。")
             tip("2", "点开文件浏览全部资源，支持搜索与按类型筛选。")
             tip("3", "点开任一图标 / 图片，用相册里的新图替换，自动写回 .car。")
             tip("4", "右上角「分享」把改好的 .car 导出，交给签名工具重签或交给其他 App。")

@@ -280,8 +280,7 @@ struct RenditionDetailView: View {
                 .padding(.top, 2)
             }
             .padding(20)
-            .glassPanel(cornerRadius: 26)
-            .cardStroke(26)
+            .dialogPanel(cornerRadius: 26)
             .padding(.horizontal, 34)
         }
         .transition(.opacity)
