@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryStore
@@ -7,15 +8,11 @@ struct LibraryView: View {
     @State private var query = ""
     @State private var activeSheet: LibrarySheet?
     @State private var sortOrder: SortOrder = .recent
-    @State private var actionTarget: CarDocument?
-    @State private var actionMode: FileActionMode = .menu
-    @State private var renameDraft = ""
+    @State private var renameTarget: CarDocument?
+    @State private var renameText = ""
+    @State private var deleteTarget: CarDocument?
     @State private var isImporting = false
     @State private var toast: String?
-
-    enum FileActionMode {
-        case menu, rename, delete
-    }
 
     /// One sheet slot for the whole screen. Several sibling `.sheet` modifiers on the
     /// same view fight each other in SwiftUI, which is one reason a picker can open
@@ -59,11 +56,7 @@ struct LibraryView: View {
                 if isImporting {
                     importingOverlay
                 }
-                if actionTarget != nil {
-                    fileActionOverlay
-                }
             }
-            .animation(.easeInOut(duration: 0.18), value: actionTarget != nil)
             .navigationTitle("资源目录")
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索 .car 文件")
@@ -73,6 +66,30 @@ struct LibraryView: View {
             .toolbar { toolbarContent }
             .sheet(item: $activeSheet) { sheet in
                 sheetContent(sheet)
+            }
+            .alert("重命名", isPresented: Binding(
+                get: { renameTarget != nil },
+                set: { if !$0 { renameTarget = nil } }
+            )) {
+                TextField("名称", text: $renameText)
+                Button("取消", role: .cancel) { renameTarget = nil }
+                Button("保存") {
+                    if let target = renameTarget { library.rename(target, to: renameText) }
+                    renameTarget = nil
+                }
+            }
+            .confirmationDialog(
+                "删除 \(deleteTarget?.displayName ?? "")？",
+                isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("删除", role: .destructive) {
+                    if let target = deleteTarget { library.delete(target) }
+                    deleteTarget = nil
+                }
+                Button("取消", role: .cancel) { deleteTarget = nil }
+            } message: {
+                Text("文件将从 App 的资料库中移除，此操作无法撤销。")
             }
             .alert("提示", isPresented: Binding(
                 get: { library.lastError != nil },
@@ -331,217 +348,42 @@ struct LibraryView: View {
             }
             .buttonStyle(.plain)
 
-            Button {
-                openActions(for: document)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 34, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            UIKitMenuButton(
+                menu: makeRowMenu(for: document),
+                systemImage: "ellipsis",
+                tint: UIColor(Theme.textSecondary)
+            )
+            .frame(width: 34, height: 44)
         }
         .padding(.vertical, 10)
         .padding(.leading, 12)
         .padding(.trailing, 4)
         .glassPanel(cornerRadius: 22)
         .cardStroke(22)
-        .onLongPressGesture(minimumDuration: 0.35) {
-            openActions(for: document)
-        }
     }
 
-    // MARK: File actions (drawn in-app, no system menu)
-
-    private var fileActionOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.45)
-                .ignoresSafeArea()
-                .onTapGesture { dismissActions() }
-
-            Group {
-                if let target = actionTarget {
-                    switch actionMode {
-                    case .menu:
-                        actionMenu(for: target)
-                    case .rename:
-                        renameCard(for: target)
-                    case .delete:
-                        deleteCard(for: target)
-                    }
-                }
-            }
-            .padding(18)
-            .dialogPanel(cornerRadius: 26)
-            .padding(.horizontal, 24)
-            .padding(.bottom, actionMode == .rename ? 200 : 0)
-        }
-        .transition(.opacity)
-    }
-
-    private func actionMenu(for document: CarDocument) -> some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 12) {
-                DocumentThumbnail(image: library.thumbnails[document.id], size: 44)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(document.displayName)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                    Text("\(Format.bytes(document.size)) · \(Format.date(document.modified))")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(Theme.textTertiary)
-                }
-                Spacer(minLength: 0)
-            }
-
-            Divider().overlay(Theme.hairline)
-
-            actionRow("分享 / 导出 .car", symbol: "square.and.arrow.up") {
-                dismissActions()
+    private func makeRowMenu(for document: CarDocument) -> UIMenu {
+        UIMenu(children: [
+            UIAction(title: "分享 / 导出 .car",
+                     image: UIImage(systemName: "square.and.arrow.up")) { _ in
                 SharePresenter.present(document.url)
-            }
-            actionRow("重命名", symbol: "pencil") {
-                renameDraft = document.displayName
-                actionMode = .rename
-            }
-            actionRow("复制副本", symbol: "doc.on.doc") {
-                dismissActions()
+            },
+            UIAction(title: "重命名",
+                     image: UIImage(systemName: "pencil")) { _ in
+                renameTarget = document
+                renameText = document.displayName
+            },
+            UIAction(title: "复制副本",
+                     image: UIImage(systemName: "doc.on.doc")) { _ in
                 library.duplicate(document)
                 toast = "已复制一份"
+            },
+            UIAction(title: "删除",
+                     image: UIImage(systemName: "trash"),
+                     attributes: .destructive) { _ in
+                deleteTarget = document
             }
-            actionRow("删除", symbol: "trash", tint: Theme.danger) {
-                actionMode = .delete
-            }
-
-            capsuleButton("取消", prominent: false) {
-                dismissActions()
-            }
-            .padding(.top, 2)
-        }
-    }
-
-    private func renameCard(for document: CarDocument) -> some View {
-        VStack(spacing: 14) {
-            Text("重命名")
-                .font(.system(size: 17, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.textPrimary)
-
-            TextField("名称", text: $renameDraft)
-                .textFieldStyle(.plain)
-                .font(.system(size: 15, weight: .medium, design: .rounded))
-                .foregroundStyle(Theme.textPrimary)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .padding(.horizontal, 12)
-                .frame(height: 44)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Theme.controlFill)
-                )
-
-            HStack(spacing: 10) {
-                capsuleButton("取消", prominent: false) {
-                    actionMode = .menu
-                }
-                capsuleButton("保存", prominent: true) {
-                    commitRename()
-                }
-            }
-        }
-    }
-
-    private func deleteCard(for document: CarDocument) -> some View {
-        VStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(Theme.danger.opacity(0.15))
-                    .frame(width: 54, height: 54)
-                Image(systemName: "trash")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Theme.danger)
-            }
-
-            Text("删除这个文件？")
-                .font(.system(size: 17, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.textPrimary)
-
-            Text("将从资料库移除「\(document.displayName)」，此操作无法撤销。")
-                .font(.system(size: 12.5, design: .rounded))
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(3)
-
-            HStack(spacing: 10) {
-                capsuleButton("取消", prominent: false) {
-                    actionMode = .menu
-                }
-                capsuleButton("删除", prominent: true, tint: Theme.danger) {
-                    commitDelete()
-                }
-            }
-            .padding(.top, 2)
-        }
-    }
-
-    private func actionRow(_ title: String, symbol: String, tint: Color = Theme.textPrimary, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(width: 20)
-                Text(title)
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(tint)
-            .frame(height: 42)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func capsuleButton(_ title: String, prominent: Bool, tint: Color = Theme.accent, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .foregroundStyle(prominent ? Color.white : Theme.textPrimary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background {
-                    if prominent {
-                        Capsule().fill(tint)
-                    } else {
-                        Capsule().fill(Theme.controlFill)
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func openActions(for document: CarDocument) {
-        renameDraft = document.displayName
-        actionMode = .menu
-        actionTarget = document
-    }
-
-    private func dismissActions() {
-        actionTarget = nil
-        actionMode = .menu
-    }
-
-    private func commitRename() {
-        guard let target = actionTarget else { return }
-        library.rename(target, to: renameDraft)
-        dismissActions()
-    }
-
-    private func commitDelete() {
-        guard let target = actionTarget else { return }
-        library.delete(target)
-        dismissActions()
+        ])
     }
 
     // MARK: Toolbar

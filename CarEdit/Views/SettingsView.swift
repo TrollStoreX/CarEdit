@@ -136,10 +136,16 @@ struct SettingsView: View {
 
     private var receiverCard: some View {
         let counts = LibraryStore.shared.pendingFileCounts()
+        let fileSharing = Bundle.main.object(forInfoDictionaryKey: "UIFileSharingEnabled") as? Bool ?? false
+        let inPlace = Bundle.main.object(forInfoDictionaryKey: "LSSupportsOpeningDocumentsInPlace") as? Bool ?? false
         return VStack(alignment: .leading, spacing: 10) {
             SectionTitleRow(title: "接收诊断", systemImage: "tray.and.arrow.down")
 
             VStack(spacing: 0) {
+                infoRow("文件共享（UIFileSharingEnabled）", fileSharing ? "开" : "关")
+                Divider().overlay(Theme.hairline)
+                infoRow("就地打开（OpeningDocumentsInPlace）", inPlace ? "开" : "关")
+                Divider().overlay(Theme.hairline)
                 infoRow("最近 openURL", LibraryStore.shared.lastOpenURLDescription)
                 Divider().overlay(Theme.hairline)
                 infoRow("Documents/Inbox", "\(counts.inbox) 个 .car")
@@ -155,7 +161,7 @@ struct SettingsView: View {
                     .fill(Theme.cardFill.opacity(0.7))
             )
 
-            Text("从别的 App 分享时若「最近 openURL」一直是「尚未收到」，说明 iOS 没有把文件交给 CarEdit；此时可把 .car 拖进 文件 App → 我的 iPhone → CarEdit，回到 App 会自动导入。")
+            Text("文件共享与就地打开都显示「开」时，文件 App → 浏览 → 我的 iPhone 里才会出现 CarEdit。若分享后「最近 openURL」一直是「尚未收到」，说明 iOS 没把文件交给 CarEdit；可把 .car 拖进 文件 App → 我的 iPhone → CarEdit，回到 App 会自动导入。")
                 .font(.system(size: 10.5, design: .rounded))
                 .foregroundStyle(Theme.textTertiary)
                 .lineSpacing(2)

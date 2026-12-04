@@ -23,15 +23,6 @@ struct CatalogBrowserView: View {
     @State private var isExporting = false
     @State private var toast: String?
 
-    // Fast-scrub state
-    @State private var isScrubbing = false
-    @State private var scrubPosition: Double = 0
-    @State private var scrubIndex = 0
-    @State private var scrubSection = ""
-    @State private var scrubSymbol = "square.grid.2x2"
-    @State private var lastScrollStamp = Date.distantPast
-    private static let scrubHaptic = UIImpactFeedbackGenerator(style: .soft)
-
     enum LayoutMode {
         case grid, list
     }
@@ -70,8 +61,6 @@ struct CatalogBrowserView: View {
         }
         .toast($toast)
         .onAppear { if catalog == nil { load() } }
-        .onChange(of: query) { _ in resetScrubber() }
-        .onChange(of: selectedType) { _ in resetScrubber() }
     }
 
     // MARK: Content
@@ -115,7 +104,6 @@ struct CatalogBrowserView: View {
     }
 
     private var browserContent: some View {
-        ScrollViewReader { proxy in
         ScrollView {
             VStack(spacing: 14) {
                 filterBar
@@ -133,18 +121,12 @@ struct CatalogBrowserView: View {
                     }
                 }
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 34)
+            .padding(.horizontal, 16)
             .padding(.bottom, 110)
             .padding(.top, 4)
         }
-        .scrollIndicators(.hidden)
-        .overlay(alignment: .trailing) {
-            scrubSlider(proxy: proxy)
-        }
-        .overlay(alignment: .topTrailing) {
-            scrubBubble
-        }
+        // Native UIScrollView indicator: fades in while scrolling, long-press to drag.
+        .scrollIndicators(.automatic)
         .overlay(alignment: .bottom) {
             bottomBar
         }
@@ -152,7 +134,6 @@ struct CatalogBrowserView: View {
             if isExporting {
                 exportingOverlay
             }
-        }
         }
     }
 
@@ -405,97 +386,7 @@ struct CatalogBrowserView: View {
         .transition(.opacity)
     }
 
-    // MARK: Fast scrubber
-
-    private var scrubItems: [Rendition] {
-        filteredSections.flatMap(\.items)
-    }
-
-    /// Native iOS slider, rotated to sit vertically on the right edge.
-    private func scrubSlider(proxy: ScrollViewProxy) -> some View {
-        Slider(
-            value: Binding(
-                get: { scrubPosition },
-                set: { newValue in
-                    scrubPosition = newValue
-                    scrub(to: CGFloat(newValue), proxy: proxy)
-                }
-            ),
-            in: 0...1,
-            onEditingChanged: { editing in
-                isScrubbing = editing
-                if editing { Self.scrubHaptic.prepare() }
-            }
-        )
-        .frame(width: 210, height: 40)
-        .rotationEffect(.degrees(90))
-        .frame(width: 40, height: 210)
-        .tint(Theme.accent)
-        .opacity(scrubItems.count > 12 ? 1 : 0)
-        .disabled(scrubItems.count <= 12)
-        .padding(.trailing, 2)
-    }
-
-    @ViewBuilder
-    private var scrubBubble: some View {
-        if isScrubbing, !scrubItems.isEmpty {
-            HStack(spacing: 6) {
-                Image(systemName: scrubSymbol)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Theme.accent)
-                Text("\(scrubSection) · \(scrubIndex + 1) / \(scrubItems.count)")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.textPrimary)
-                    .monospacedDigit()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .glassPanel(cornerRadius: 14)
-            .cardStroke(14)
-            .padding(.trailing, 46)
-            .padding(.top, 6)
-            .transition(.opacity)
-            .allowsHitTesting(false)
-        }
-    }
-
-    private func scrub(to fraction: CGFloat, proxy: ScrollViewProxy) {
-        let items = scrubItems
-        guard !items.isEmpty else { return }
-        let count = items.count
-        let index = min(count - 1, max(0, Int((fraction * CGFloat(count - 1)).rounded())))
-        scrubIndex = index
-
-        var offset = 0
-        var title = items[index].type.title
-        var symbol = items[index].type.symbolName
-        for section in filteredSections {
-            if index < offset + section.items.count {
-                title = section.type.title
-                symbol = section.type.symbolName
-                break
-            }
-            offset += section.items.count
-        }
-        if title != scrubSection {
-            scrubSection = title
-            scrubSymbol = symbol
-            Self.scrubHaptic.impactOccurred(intensity: 0.55)
-        }
-
-        let now = Date()
-        if now.timeIntervalSince(lastScrollStamp) >= 0.055 {
-            lastScrollStamp = now
-            proxy.scrollTo(items[index].identity, anchor: .center)
-        }
-    }
-
     // MARK: Actions
-
-    private func resetScrubber() {
-        scrubPosition = 0
-        scrubIndex = 0
-    }
 
     private func load() {
         isLoading = true

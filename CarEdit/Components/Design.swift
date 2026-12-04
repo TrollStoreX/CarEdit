@@ -140,6 +140,17 @@ extension View {
             .overlay(shape.strokeBorder(Theme.cardStroke, lineWidth: 0.8))
     }
 
+    /// Frosted card for content that hosts system menus / buttons.
+    /// `glassEffect` is a compositing layer that does not survive the snapshot a
+    /// `Menu` takes of its anchor, which made the row's icon and title vanish while
+    /// the menu was open.
+    func frostedPanel(cornerRadius: CGFloat = 24) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return self
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.strokeBorder(Theme.cardStroke, lineWidth: 0.8))
+    }
+
     /// Frosted card for dialogs that contain buttons. Material instead of `glassEffect`:
     /// glass layers have been swallowing taps on this iOS build.
     func dialogPanel(cornerRadius: CGFloat = 24) -> some View {
