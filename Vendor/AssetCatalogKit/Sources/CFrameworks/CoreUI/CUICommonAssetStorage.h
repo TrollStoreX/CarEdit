@@ -37,6 +37,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// APPEARANCEKEYS tree: appearance name (e.g. UIAppearanceDark) → numeric id.
 - (NSDictionary *)appearances;
+- (id)keyFormatData;
+- (const struct renditionkeyfmt *)keyFormat;
 - (unsigned short)appearanceIdentifierForName:(NSString *)arg1;
 - (NSString *)nameForAppearanceIdentifier:(unsigned short)arg1;
 @end

@@ -66,7 +66,7 @@ public enum AssetCatalogError: LocalizedError {
     case failedToBuildRendition(String)
     case failedToEncodeImage(String)
     /// The .car's KEYFORMAT has no appearance slot, so appearance variants cannot exist in it.
-    case appearanceSlotUnavailable
+    case appearanceSlotUnavailable(String)
     /// The CoreUI runtime on this device has no APPEARANCEKEYS setter.
     case appearanceRegistrationUnavailable
     /// The rendition cannot carry an appearance variant (not an image / icon).
@@ -88,8 +88,8 @@ public enum AssetCatalogError: LocalizedError {
             return "生成资源失败：\(detail)"
         case .failedToEncodeImage(let detail):
             return "图片编码失败：\(detail)"
-        case .appearanceSlotUnavailable:
-            return "这个 .car 的 KEYFORMAT 没有外观（appearance）字段，无法添加深色 / 着色变体。需要先用支持 iOS 18 的 actool 重新编译该资源目录。"
+        case .appearanceSlotUnavailable(let detail):
+            return "无法写入外观槽位（\(detail)）"
         case .appearanceRegistrationUnavailable:
             return "当前系统 CoreUI 不支持写入 APPEARANCEKEYS"
         case .notAnImageRendition:
@@ -769,29 +769,40 @@ public extension AssetCatalog {
 
         // 2. For every target: clone its rendition key, swap only the appearance slot,
         //    rebuild the CSI with that rendition's canvas, and store it.
+        let keyFormatAttrs = Self.keyFormatAttributes(of: keyStore)
         for rendition in renditions {
             guard let originalKey = rendition.renditionKeyList() else {
                 throw AssetCatalogError.itemNotFoundInStorage
             }
-            let baseKeyData: Data? = themeStore.convertRenditionKey(toKeyData: originalKey)
-            guard baseKeyData != nil else {
+            guard let baseKeyData: Data = themeStore.convertRenditionKey(toKeyData: originalKey) else {
                 throw AssetCatalogError.itemNotFoundInStorage
             }
-            guard let variantKey = CUIRenditionKey(keyList: originalKey) else {
-                throw AssetCatalogError.itemNotFoundInStorage
+
+            // A) CoreUI's own key packing: clone the token list and swap the appearance.
+            var packed: Data?
+            if let variantKey = CUIRenditionKey(keyList: originalKey) {
+                variantKey.themeAppearance = Int64(resolvedID)
+                if let variantKeyList = variantKey.keyList(),
+                   let data: Data = themeStore.convertRenditionKey(toKeyData: variantKeyList),
+                   data != baseKeyData {
+                    packed = data
+                }
             }
-            variantKey.themeAppearance = Int64(resolvedID)
-            guard let variantKeyList = variantKey.keyList() else {
-                throw AssetCatalogError.itemNotFoundInStorage
+            // B) Fallback: some catalogs' in-memory key lists omit the zero-valued
+            //    appearance token, so the setter is a no-op. Patch the packed key
+            //    directly — packed keys are one little-endian u16 per KEYFORMAT
+            //    attribute, so the appearance slot is a 2-byte edit.
+            if packed == nil {
+                packed = Self.patchingAppearance(
+                    in: baseKeyData,
+                    to: resolvedID,
+                    attributes: keyFormatAttrs,
+                    current: UInt16(truncatingIfNeeded: rendition.appearanceID)
+                )
             }
-            let variantKeyData: Data? = themeStore.convertRenditionKey(toKeyData: variantKeyList)
-            guard let variantKeyData else {
-                throw AssetCatalogError.itemNotFoundInStorage
-            }
-            // If the id did not survive packing, the catalog's KEYFORMAT has no appearance
-            // slot — the new rendition would silently overwrite the source one.
-            guard variantKeyData != baseKeyData else {
-                throw AssetCatalogError.appearanceSlotUnavailable
+            guard let variantKeyData = packed else {
+                let hex = baseKeyData.map { String(format: "%02x", $0) }.joined()
+                throw AssetCatalogError.appearanceSlotUnavailable("key=\(hex) attrs=\(keyFormatAttrs.map(String.init).joined(separator: ","))")
             }
 
             let csi = try Self.makeImageCSI(rendition, image: newImage, themeStore: themeStore, storage: keyStore)
@@ -804,6 +815,56 @@ public extension AssetCatalog {
         guard keyStore.writeToDisk(compact: true) else {
             throw AssetCatalogError.unableToWriteCatalog(destinationURL)
         }
+    }
+
+    /// KEYFORMAT attribute ids of the catalog (`keyFormatData` / `keyFormat`).
+    private static func keyFormatAttributes(of storage: CUIMutableCommonAssetStorage) -> [UInt32] {
+        if storage.responds(to: NSSelectorFromString("keyFormatData")),
+           let data = Self.ocCall(storage, "keyFormatData") as? Data,
+           let attrs = parseKeyFormat(bytes: [UInt8](data)) {
+            return attrs
+        }
+        if storage.responds(to: NSSelectorFromString("keyFormat")), let fmt = storage.keyFormat() {
+            let count = Int(fmt.pointee.attributeCount)
+            if count > 0, count <= 64 {
+                let base = UnsafeRawPointer(fmt).advanced(by: 12).assumingMemoryBound(to: UInt32.self)
+                return (0..<count).map { base[$0] }
+            }
+        }
+        return []
+    }
+
+    /// KEYFORMAT block: magic, u32, attribute count (u32), then u32 attribute ids.
+    private static func parseKeyFormat(bytes: [UInt8]) -> [UInt32]? {
+        guard bytes.count >= 16 else { return nil }
+        let count = Int(UInt32(bytes[8]) | UInt32(bytes[9]) << 8 | UInt32(bytes[10]) << 16 | UInt32(bytes[11]) << 24)
+        guard count > 0, count <= 64, bytes.count >= 12 + count * 4 else { return nil }
+        return (0..<count).map { index in
+            let offset = 12 + index * 4
+            return UInt32(bytes[offset]) | UInt32(bytes[offset + 1]) << 8
+                | UInt32(bytes[offset + 2]) << 16 | UInt32(bytes[offset + 3]) << 24
+        }
+    }
+
+    /// Rewrites only the appearance slot of a packed rendition key.
+    private static func patchingAppearance(
+        in packed: Data,
+        to id: UInt16,
+        attributes: [UInt32],
+        current: UInt16
+    ) -> Data? {
+        let bytes = [UInt8](packed)
+        // appearance is attribute 7 in current CoreUI (6 in older formats)
+        for wanted: UInt32 in [7, 6] {
+            guard let slot = attributes.firstIndex(of: wanted), slot * 2 + 1 < bytes.count else { continue }
+            let value = UInt16(bytes[slot * 2]) | (UInt16(bytes[slot * 2 + 1]) << 8)
+            guard value == current else { continue }
+            var out = bytes
+            out[slot * 2] = UInt8(id & 0xff)
+            out[slot * 2 + 1] = UInt8(id >> 8)
+            return Data(out)
+        }
+        return nil
     }
 
     /// Calls a zero-argument getter on a private CoreUI object, or returns nil when the
