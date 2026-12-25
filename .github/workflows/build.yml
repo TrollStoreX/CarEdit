@@ -57,9 +57,18 @@ jobs:
 
       - name: 安装 XcodeGen
         run: |
-          if ! command -v xcodegen >/dev/null; then
-            brew install xcodegen
+          set -euo pipefail
+          if command -v xcodegen >/dev/null; then
+            xcodegen version
+            exit 0
           fi
+          # 直接用 release 里的预编译二进制，brew 在这台 runner 上太慢。
+          curl -sL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          rm -rf /tmp/xcodegen && unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          sudo mkdir -p /usr/local/share/xcodegen
+          sudo cp -R /tmp/xcodegen/share/xcodegen/. /usr/local/share/xcodegen/
+          sudo cp /tmp/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          sudo chmod +x /usr/local/bin/xcodegen
           xcodegen version
 
       - name: 生成工程

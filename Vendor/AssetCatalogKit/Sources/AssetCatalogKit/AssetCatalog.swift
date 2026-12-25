@@ -726,7 +726,9 @@ public extension AssetCatalog {
         guard baseKeyData != nil else {
             throw AssetCatalogError.itemNotFoundInStorage
         }
-        let variantKey = CUIRenditionKey(keyList: originalKey)
+        guard let variantKey = CUIRenditionKey(keyList: originalKey) else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
         variantKey.themeAppearance = Int64(resolvedID)
         guard let variantKeyList = variantKey.keyList() else {
             throw AssetCatalogError.itemNotFoundInStorage
