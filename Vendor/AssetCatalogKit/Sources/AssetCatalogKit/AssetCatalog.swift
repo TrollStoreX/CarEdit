@@ -824,7 +824,8 @@ public extension AssetCatalog {
            let attrs = parseKeyFormat(bytes: [UInt8](data)) {
             return attrs
         }
-        if storage.responds(to: NSSelectorFromString("keyFormat")), let fmt = storage.keyFormat() {
+        if storage.responds(to: NSSelectorFromString("keyFormat")) {
+            let fmt = storage.keyFormat()
             let count = Int(fmt.pointee.attributeCount)
             if count > 0, count <= 64 {
                 let base = UnsafeRawPointer(fmt).advanced(by: 12).assumingMemoryBound(to: UInt32.self)
