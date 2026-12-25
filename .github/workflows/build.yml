@@ -64,7 +64,7 @@ jobs:
           fi
           # 直接用 release 里的预编译二进制，brew 在这台 runner 上太慢。
           curl -sL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
-          rm -rf /tmp/xcodegen && unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          rm -rf /tmp/xcodegen && unzip -q /tmp/xcodegen.zip -d /tmp
           sudo mkdir -p /usr/local/share/xcodegen
           sudo cp -R /tmp/xcodegen/share/xcodegen/. /usr/local/share/xcodegen/
           sudo cp /tmp/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
