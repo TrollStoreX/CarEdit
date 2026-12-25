@@ -9,6 +9,7 @@ iOS 上的 `.car` 资源目录编辑器 —— 从 [Santander](https://github.co
 - 网格 / 列表两种布局，支持搜索与按类型筛选
 - 大图预览与完整元数据（像素尺寸、缩放、idiom、外观、色域、元素 / 部件、数据大小）
 - **替换图标 / 图片并直接写回 `.car`**
+- **为图标添加 iOS 18「深色 / 着色」外观变体**（choose an image or auto-generate；克隆原 rendition key，仅替换 appearance 槽位并补 APPEARANCEKEYS 行）
 - 导出单张 PNG、整套 PNG 目录，或分享修改后的 `.car`
 - 删除单个资源
 - Liquid Glass：iOS 26 上使用原生 `glassEffect`，iOS 16–25 回退到材质毛玻璃

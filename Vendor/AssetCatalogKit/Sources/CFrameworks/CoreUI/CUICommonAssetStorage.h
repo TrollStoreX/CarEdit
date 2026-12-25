@@ -34,12 +34,19 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSString *)deploymentPlatform;
 - (NSString *)deploymentPlatformVersion;
 - (NSString *)authoringTool;
+
+/// APPEARANCEKEYS tree: appearance name (e.g. UIAppearanceDark) → numeric id.
+- (NSDictionary *)appearances;
+- (unsigned short)appearanceIdentifierForName:(NSString *)arg1;
+- (NSString *)nameForAppearanceIdentifier:(unsigned short)arg1;
 @end
 
 @interface CUIMutableCommonAssetStorage : CUICommonAssetStorage
 - (void)setColor:(struct rgbquad)arg1 forName:(char *)arg2 excludeFromFilter:(bool)arg3;
 - (bool)setAsset:(NSData *)arg1 forKey:(NSData *)arg2;
 - (void)removeAssetForKey:(id)arg0;
+/// Adds a row to the APPEARANCEKEYS tree (creates the tree if missing).
+- (void)setAppearanceIdentifier:(unsigned short)arg1 forName:(NSString *)arg2;
 - (bool)writeToDiskAndCompact:(bool)arg1 NS_SWIFT_NAME(writeToDisk(compact:));
 @end
 

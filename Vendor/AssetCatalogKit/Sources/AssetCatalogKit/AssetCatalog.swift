@@ -65,6 +65,12 @@ public enum AssetCatalogError: LocalizedError {
     case itemNotFoundInStorage
     case failedToBuildRendition(String)
     case failedToEncodeImage(String)
+    /// The .car's KEYFORMAT has no appearance slot, so appearance variants cannot exist in it.
+    case appearanceSlotUnavailable
+    /// The CoreUI runtime on this device has no APPEARANCEKEYS setter.
+    case appearanceRegistrationUnavailable
+    /// The rendition cannot carry an appearance variant (not an image / icon).
+    case notAnImageRendition
 
     public var errorDescription: String? {
         switch self {
@@ -82,6 +88,12 @@ public enum AssetCatalogError: LocalizedError {
             return "生成资源失败：\(detail)"
         case .failedToEncodeImage(let detail):
             return "图片编码失败：\(detail)"
+        case .appearanceSlotUnavailable:
+            return "这个 .car 的 KEYFORMAT 没有外观（appearance）字段，无法添加深色 / 着色变体。需要先用支持 iOS 18 的 actool 重新编译该资源目录。"
+        case .appearanceRegistrationUnavailable:
+            return "当前系统 CoreUI 不支持写入 APPEARANCEKEYS"
+        case .notAnImageRendition:
+            return "只有图片 / 图标资源可以添加外观变体"
         }
     }
 }
@@ -100,6 +112,10 @@ public final class Rendition {
     let namedLookup: CUINamedLookup
     public let type: RenditionType
     public let name: String
+    /// The asset name this rendition is stored under (for an AppIcon family this is
+    /// "AppIcon" for every size / idiom / appearance variant, while `name` may be the
+    /// per-file rendition name such as "AppIcon60x60@2x.png").
+    public var assetName: String { namedLookup.name }
     public let identity: String
     /// The .car this rendition was read from (set while loading a catalog).
     public internal(set) var catalogFileURL: URL?
@@ -221,6 +237,9 @@ public final class Rendition {
     public var appearance: String {
         RenditionAppearance(namedLookup.key)?.description ?? "任意"
     }
+
+    /// Raw numeric appearance slot of the rendition key (0 = Any, 1 = Dark, …).
+    public var appearanceID: Int { Int(namedLookup.key.themeAppearance) }
 
     public var gamut: String {
         guard let g = RenditionGamut(namedLookup.key) else { return "sRGB" }
@@ -527,6 +546,21 @@ public extension AssetCatalog {
         themeStore: CUIStructuredThemeStore,
         into storage: CUIMutableCommonAssetStorage
     ) throws {
+        let csi = try makeImageCSI(item, image: newImage, themeStore: themeStore, storage: storage)
+        guard storage.setAsset(csi, forKey: carKey) else {
+            throw AssetCatalogError.unableToWriteCatalog(item.catalogFileURL ?? URL(fileURLWithPath: "/unknown.car"))
+        }
+    }
+
+    /// Builds the CSI payload for `item` with new pixels: same canvas size, layout,
+    /// scale and flags as the source rendition (internal links keep their shared
+    /// sub-image and only have their hole re-drawn).
+    private static func makeImageCSI(
+        _ item: Rendition,
+        image newImage: CGImage,
+        themeStore: CUIStructuredThemeStore,
+        storage: CUIMutableCommonAssetStorage
+    ) throws -> Data {
         var rendition = item.cuiRend
 
         let isInternalLink: Bool = rendition.isInternalLink()
@@ -597,9 +631,148 @@ public extension AssetCatalog {
         guard let csi = generator.csiRepresentation(withCompression: true) else {
             throw AssetCatalogError.failedToBuildRendition("CSI 数据生成失败")
         }
-        guard storage.setAsset(csi, forKey: carKey) else {
-            throw AssetCatalogError.unableToWriteCatalog(item.catalogFileURL ?? URL(fileURLWithPath: "/unknown.car"))
+        return csi
+    }
+}
+
+// MARK: - Appearance variants (iOS 18 home-screen dark / tinted icons)
+
+/// One of the extra appearance slots an icon can fill on iOS 18+: the home screen's
+/// 「深色」(dark) and 「着色」(tinted) icon modes.
+///
+/// In a compiled `.car` an appearance variant is not a new asset — it is the *same*
+/// asset name and rendition key, with only the appearance token changed, plus a row
+/// in the `APPEARANCEKEYS` tree that maps the runtime's appearance name to the numeric
+/// id used in that token. `actool` only writes rows for appearances a catalog uses, so
+/// a catalog compiled before iOS 18 has neither the dark/tinted renditions nor their rows.
+public struct AppearanceVariant: Hashable {
+    /// Value written into the appearance slot of the rendition key.
+    public let id: UInt16
+    /// Exact row name the runtime looks up in `APPEARANCEKEYS`.
+    public let name: String
+    public let title: String
+
+    public init(id: UInt16, name: String, title: String) {
+        self.id = id
+        self.name = name
+        self.title = title
+    }
+
+    /// 主屏幕「深色」：UIAppearanceDark，编号 1。
+    public static let dark = AppearanceVariant(id: 1, name: "UIAppearanceDark", title: "深色")
+    /// 主屏幕「着色」：IconServices 的 ISAppearanceTintable（编号由资源目录自行分配）。
+    public static let tinted = AppearanceVariant(id: 6, name: "ISAppearanceTintable", title: "着色")
+
+    public static let all: [AppearanceVariant] = [.dark, .tinted]
+}
+
+public extension AssetCatalog {
+    /// `APPEARANCEKEYS` rows present in this catalog: appearance name → numeric id.
+    var registeredAppearances: [String: UInt16] {
+        let theme = cuiCatalog.themeStore
+        guard let storage = Self.ocCall(theme, "store") as? CUICommonAssetStorage else { return [:] }
+        return Self.appearanceMap(Self.ocCall(storage, "appearances"))
+    }
+
+    /// Whether this catalog already stores `variant` for `rendition`'s asset.
+    func hasAppearanceVariant(_ variant: AppearanceVariant, of rendition: Rendition) -> Bool {
+        let target = Int(registeredAppearances[variant.name] ?? variant.id)
+        return allRenditions.contains {
+            $0.assetName == rendition.assetName && $0.appearanceID == target
         }
+    }
+
+    /// Creates (or overwrites) an appearance variant of `rendition` — the iOS 18
+    /// dark / tinted home-screen icon — and writes the catalog back to `destinationURL`.
+    ///
+    /// Every rendition key token of the source is cloned; only the appearance slot is
+    /// replaced. The pixels use the source rendition's canvas size and layout, so the
+    /// system picks the variant up as a drop-in replacement for the same icon size.
+    func addAppearanceVariant(
+        of rendition: Rendition,
+        variant: AppearanceVariant,
+        image newImage: CGImage,
+        at destinationURL: URL
+    ) throws {
+        guard rendition.type == .image || rendition.type == .icon else {
+            throw AssetCatalogError.notAnImageRendition
+        }
+        let keyStore = try mutableStorage(for: destinationURL)
+        let themeStore = cuiCatalog.themeStore
+
+        // 1. APPEARANCEKEYS: reuse the id if this catalog already knows the name,
+        //    otherwise register the row (the runtime resolves appearance by name).
+        var registry = Self.appearanceMap(Self.ocCall(keyStore, "appearances"))
+        if registry.isEmpty { registry = registeredAppearances }
+        let resolvedID: UInt16
+        if let known = registry[variant.name] {
+            resolvedID = known
+        } else {
+            let used = Set(registry.values)
+            var candidate = max(variant.id, 1)
+            while used.contains(candidate) { candidate = candidate &+ 1 }
+            guard keyStore.responds(to: NSSelectorFromString("setAppearanceIdentifier:forName:")) else {
+                throw AssetCatalogError.appearanceRegistrationUnavailable
+            }
+            keyStore.setAppearanceIdentifier(candidate, forName: variant.name)
+            resolvedID = candidate
+        }
+
+        // 2. Rendition key: clone the source token list, swap only the appearance slot.
+        guard let originalKey = rendition.renditionKeyList() else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
+        let baseKeyData: Data? = themeStore.convertRenditionKey(toKeyData: originalKey)
+        guard baseKeyData != nil else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
+        let variantKey = CUIRenditionKey(keyList: originalKey)
+        variantKey.themeAppearance = Int64(resolvedID)
+        guard let variantKeyList = variantKey.keyList() else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
+        let variantKeyData: Data? = themeStore.convertRenditionKey(toKeyData: variantKeyList)
+        guard let variantKeyData else {
+            throw AssetCatalogError.itemNotFoundInStorage
+        }
+        // If the id did not survive packing, the catalog's KEYFORMAT has no appearance
+        // slot — the new rendition would silently overwrite the source one.
+        guard variantKeyData != baseKeyData else {
+            throw AssetCatalogError.appearanceSlotUnavailable
+        }
+
+        // 3. CSI payload: same canvas / layout / metadata as the source, new pixels.
+        let csi = try Self.makeImageCSI(rendition, image: newImage, themeStore: themeStore, storage: keyStore)
+
+        // 4. Store and flush.
+        guard keyStore.setAsset(csi, forKey: variantKeyData) else {
+            throw AssetCatalogError.unableToWriteCatalog(destinationURL)
+        }
+        guard keyStore.writeToDisk(compact: true) else {
+            throw AssetCatalogError.unableToWriteCatalog(destinationURL)
+        }
+    }
+
+    /// Calls a zero-argument getter on a private CoreUI object, or returns nil when the
+    /// runtime does not implement it (some selectors only exist on newer systems).
+    private static func ocCall(_ object: NSObject, _ selectorName: String) -> Any? {
+        let selector = NSSelectorFromString(selectorName)
+        guard object.responds(to: selector) else { return nil }
+        return object.perform(selector)?.takeUnretainedValue()
+    }
+
+    private static func appearanceMap(_ raw: Any?) -> [String: UInt16] {
+        guard let dictionary = raw as? [AnyHashable: Any] else { return [:] }
+        var out: [String: UInt16] = [:]
+        for (key, value) in dictionary {
+            guard let name = key as? String else { continue }
+            if let number = value as? NSNumber {
+                out[name] = number.uint16Value
+            } else if let number = value as? Int {
+                out[name] = UInt16(truncatingIfNeeded: number)
+            }
+        }
+        return out
     }
 }
 
