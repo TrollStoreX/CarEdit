@@ -153,6 +153,32 @@ final class CatalogService {
         }
     }
 
+    /// Adds the variant to every pixel-carrying icon rendition of the same asset
+    /// (all idioms / sizes), writing the .car once. Completion returns how many
+    /// renditions were written.
+    func addAppearanceVariantToAsset(of rendition: Rendition, variant: AppearanceVariant,
+                                     in catalog: AssetCatalog, fileURL: URL, with image: UIImage,
+                                     completion: @escaping (Result<Int, Error>) -> Void) {
+        guard let cgImage = image.cgImage else {
+            completion(.failure(StringError("无法读取所选图片")))
+            return
+        }
+        queue.async {
+            let result = Result { () -> Int in
+                var count = 0
+                try Self.mutateCopy(of: fileURL) { tmp in
+                    count = try catalog.addAppearanceVariantToAsset(of: rendition, variant: variant, image: cgImage, at: tmp)
+                }
+                return count
+            }
+            DispatchQueue.main.async {
+                self.thumbnailCache.removeAllObjects()
+                self.fileThumbnailCache.removeAllObjects()
+                completion(result)
+            }
+        }
+    }
+
     func remove(_ rendition: Rendition, from catalog: AssetCatalog, fileURL: URL,
                 completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {

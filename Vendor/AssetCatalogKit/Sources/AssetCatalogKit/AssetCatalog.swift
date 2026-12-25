@@ -234,6 +234,24 @@ public final class Rendition {
         RenditionIdiom(namedLookup.key)?.description ?? "通用"
     }
 
+    /// Identifies the icon "slot" a rendition occupies — asset name + element / part /
+    /// scale / idiom / subtype / dimensions — but not its appearance, so an appearance
+    /// variant can be matched back to the exact size / idiom it belongs to.
+    public var slotSignature: String {
+        let key = namedLookup.key
+        return [
+            assetName,
+            String(key.themeElement),
+            String(key.themePart),
+            String(key.themeScale),
+            String(key.themeIdiom),
+            String(key.themeSubtype),
+            String(key.themeDimension1),
+            String(key.themeDimension2),
+            String(Int(cuiRend.scale() * 100))
+        ].joined(separator: "|")
+    }
+
     public var appearance: String {
         RenditionAppearance(namedLookup.key)?.description ?? "任意"
     }
@@ -674,11 +692,12 @@ public extension AssetCatalog {
         return Self.appearanceMap(Self.ocCall(storage, "appearances"))
     }
 
-    /// Whether this catalog already stores `variant` for `rendition`'s asset.
+    /// Whether this catalog already stores `variant` for the same icon slot as `rendition`
+    /// (same asset / idiom / size / scale, only the appearance differs).
     func hasAppearanceVariant(_ variant: AppearanceVariant, of rendition: Rendition) -> Bool {
         let target = Int(registeredAppearances[variant.name] ?? variant.id)
         return allRenditions.contains {
-            $0.assetName == rendition.assetName && $0.appearanceID == target
+            $0.slotSignature == rendition.slotSignature && $0.appearanceID == target
         }
     }
 
@@ -694,8 +713,38 @@ public extension AssetCatalog {
         image newImage: CGImage,
         at destinationURL: URL
     ) throws {
-        guard rendition.type == .image || rendition.type == .icon else {
-            throw AssetCatalogError.notAnImageRendition
+        try addAppearanceVariant(to: [rendition], variant: variant, image: newImage, at: destinationURL)
+    }
+
+    /// Adds `variant` to every pixel-carrying icon rendition of `rendition`'s asset
+    /// (all idioms / sizes — every part-220 entry sharing the asset name), writing the
+    /// catalog once. Returns how many renditions were written.
+    @discardableResult
+    func addAppearanceVariantToAsset(
+        of rendition: Rendition,
+        variant: AppearanceVariant,
+        image newImage: CGImage,
+        at destinationURL: URL
+    ) throws -> Int {
+        var targets = allRenditions.filter {
+            $0.assetName == rendition.assetName && $0.type == .icon && $0.part == 220
+        }
+        if targets.isEmpty { targets = [rendition] }
+        try addAppearanceVariant(to: targets, variant: variant, image: newImage, at: destinationURL)
+        return targets.count
+    }
+
+    private func addAppearanceVariant(
+        to renditions: [Rendition],
+        variant: AppearanceVariant,
+        image newImage: CGImage,
+        at destinationURL: URL
+    ) throws {
+        guard !renditions.isEmpty else { throw AssetCatalogError.itemNotFoundInStorage }
+        for rendition in renditions {
+            guard rendition.type == .image || rendition.type == .icon else {
+                throw AssetCatalogError.notAnImageRendition
+            }
         }
         let keyStore = try mutableStorage(for: destinationURL)
         let themeStore = cuiCatalog.themeStore
@@ -718,38 +767,40 @@ public extension AssetCatalog {
             resolvedID = candidate
         }
 
-        // 2. Rendition key: clone the source token list, swap only the appearance slot.
-        guard let originalKey = rendition.renditionKeyList() else {
-            throw AssetCatalogError.itemNotFoundInStorage
-        }
-        let baseKeyData: Data? = themeStore.convertRenditionKey(toKeyData: originalKey)
-        guard baseKeyData != nil else {
-            throw AssetCatalogError.itemNotFoundInStorage
-        }
-        guard let variantKey = CUIRenditionKey(keyList: originalKey) else {
-            throw AssetCatalogError.itemNotFoundInStorage
-        }
-        variantKey.themeAppearance = Int64(resolvedID)
-        guard let variantKeyList = variantKey.keyList() else {
-            throw AssetCatalogError.itemNotFoundInStorage
-        }
-        let variantKeyData: Data? = themeStore.convertRenditionKey(toKeyData: variantKeyList)
-        guard let variantKeyData else {
-            throw AssetCatalogError.itemNotFoundInStorage
-        }
-        // If the id did not survive packing, the catalog's KEYFORMAT has no appearance
-        // slot — the new rendition would silently overwrite the source one.
-        guard variantKeyData != baseKeyData else {
-            throw AssetCatalogError.appearanceSlotUnavailable
+        // 2. For every target: clone its rendition key, swap only the appearance slot,
+        //    rebuild the CSI with that rendition's canvas, and store it.
+        for rendition in renditions {
+            guard let originalKey = rendition.renditionKeyList() else {
+                throw AssetCatalogError.itemNotFoundInStorage
+            }
+            let baseKeyData: Data? = themeStore.convertRenditionKey(toKeyData: originalKey)
+            guard baseKeyData != nil else {
+                throw AssetCatalogError.itemNotFoundInStorage
+            }
+            guard let variantKey = CUIRenditionKey(keyList: originalKey) else {
+                throw AssetCatalogError.itemNotFoundInStorage
+            }
+            variantKey.themeAppearance = Int64(resolvedID)
+            guard let variantKeyList = variantKey.keyList() else {
+                throw AssetCatalogError.itemNotFoundInStorage
+            }
+            let variantKeyData: Data? = themeStore.convertRenditionKey(toKeyData: variantKeyList)
+            guard let variantKeyData else {
+                throw AssetCatalogError.itemNotFoundInStorage
+            }
+            // If the id did not survive packing, the catalog's KEYFORMAT has no appearance
+            // slot — the new rendition would silently overwrite the source one.
+            guard variantKeyData != baseKeyData else {
+                throw AssetCatalogError.appearanceSlotUnavailable
+            }
+
+            let csi = try Self.makeImageCSI(rendition, image: newImage, themeStore: themeStore, storage: keyStore)
+            guard keyStore.setAsset(csi, forKey: variantKeyData) else {
+                throw AssetCatalogError.unableToWriteCatalog(destinationURL)
+            }
         }
 
-        // 3. CSI payload: same canvas / layout / metadata as the source, new pixels.
-        let csi = try Self.makeImageCSI(rendition, image: newImage, themeStore: themeStore, storage: keyStore)
-
-        // 4. Store and flush.
-        guard keyStore.setAsset(csi, forKey: variantKeyData) else {
-            throw AssetCatalogError.unableToWriteCatalog(destinationURL)
-        }
+        // 3. Flush once.
         guard keyStore.writeToDisk(compact: true) else {
             throw AssetCatalogError.unableToWriteCatalog(destinationURL)
         }

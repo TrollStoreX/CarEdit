@@ -29,8 +29,8 @@ struct RenditionDetailView: View {
                         infoGrid
                         technicalCard
                         if rendition.type == .icon {
-                            AppearanceVariantCard(rendition: rendition, catalog: catalog) { variant, image in
-                                addAppearanceVariant(variant, with: image)
+                            AppearanceVariantCard(rendition: rendition, catalog: catalog) { variant, image, applyToAll in
+                                addAppearanceVariant(variant, with: image, applyToAll: applyToAll)
                             }
                         }
                         Color.clear.frame(height: 92)
@@ -307,7 +307,24 @@ struct RenditionDetailView: View {
         }
     }
 
-    private func addAppearanceVariant(_ variant: AppearanceVariant, with image: UIImage) {
+    private func addAppearanceVariant(_ variant: AppearanceVariant, with image: UIImage, applyToAll: Bool = false) {
+        isWorking = true
+        if applyToAll {
+            CatalogService.shared.addAppearanceVariantToAsset(of: rendition, variant: variant, in: catalog,
+                                                             fileURL: fileURL, with: image) { result in
+                isWorking = false
+                switch result {
+                case .success(let count):
+                    onChanged?()
+                    toast = count > 1 ? "已为 \(count) 个尺寸添加\(variant.title)图标" : "已添加\(variant.title)图标"
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { dismiss() }
+                case .failure(let error):
+                    toast = "添加失败：\(error.localizedDescription)"
+                }
+            }
+            return
+        }
+
         isWorking = true
         CatalogService.shared.addAppearanceVariant(of: rendition, variant: variant, in: catalog,
                                                    fileURL: fileURL, with: image) { result in
@@ -416,11 +433,13 @@ struct InfoTile: View {
 struct AppearanceVariantCard: View {
     let rendition: Rendition
     let catalog: AssetCatalog
-    let onImage: (AppearanceVariant, UIImage) -> Void
+    let onImage: (AppearanceVariant, UIImage, Bool) -> Void
 
     @State private var darkPhotoItem: PhotosPickerItem?
     @State private var tintPhotoItem: PhotosPickerItem?
     @State private var notice: String?
+    /// 写入同一个图标的所有尺寸条目（iPhone / iPad、各像素尺寸），而不是只写当前这一条。
+    @State private var applyToAll = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -441,6 +460,13 @@ struct AppearanceVariantCard: View {
                         .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .foregroundStyle(Theme.danger)
                 }
+
+                Toggle(isOn: $applyToAll) {
+                    Text("同时写入该图标的所有尺寸 / 设备")
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .tint(Theme.accent)
 
                 Text("仅当 App 的 Info.plist 里 CFBundleIconName 指向这个图标时，系统才会读取 .car 里的外观变体；旧包通常已有该项。")
                     .font(.system(size: 11, design: .rounded))
@@ -525,7 +551,7 @@ struct AppearanceVariantCard: View {
                 notice = "无法读取所选图片"
                 return
             }
-            onImage(variant, image)
+            onImage(variant, image, applyToAll)
         }
     }
 
@@ -542,6 +568,6 @@ struct AppearanceVariantCard: View {
             notice = "自动生成失败"
             return
         }
-        onImage(variant, UIImage(cgImage: generated))
+        onImage(variant, UIImage(cgImage: generated), applyToAll)
     }
 }
