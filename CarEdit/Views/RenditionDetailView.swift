@@ -28,6 +28,11 @@ struct RenditionDetailView: View {
                         previewCard
                         infoGrid
                         technicalCard
+                        if rendition.type == .icon {
+                            AppearanceVariantCard(rendition: rendition, catalog: catalog) { variant, image in
+                                addAppearanceVariant(variant, with: image)
+                            }
+                        }
                         Color.clear.frame(height: 92)
                     }
                     .padding(.horizontal, 16)
@@ -59,14 +64,6 @@ struct RenditionDetailView: View {
             .onChange(of: photoItem) { item in
                 guard let item else { return }
                 loadPickedPhoto(item)
-            }
-            .onChange(of: darkPhotoItem) { item in
-                guard let item else { return }
-                loadPickedPhoto(item, for: .dark)
-            }
-            .onChange(of: tintPhotoItem) { item in
-                guard let item else { return }
-                loadPickedPhoto(item, for: .tinted)
             }
         }
         .presentationDetents([.large])
@@ -136,85 +133,6 @@ struct RenditionDetailView: View {
             .padding(.vertical, 4)
             .glassPanel(cornerRadius: 18)
             .cardStroke(18)
-        }
-    }
-
-    // MARK: iOS 18 appearance variants
-
-    private var appearanceCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitleRow(title: "iOS 18 外观变体", systemImage: "circle.lefthalf.filled")
-            VStack(alignment: .leading, spacing: 12) {
-                Text("深色 / 着色图标在 .car 里不是新资源，而是同一个图标名多出来的外观槽位（appearance）。添加后，主屏幕切到对应外观时会自动换用这张图。")
-                    .font(.system(size: 12, design: .rounded))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                appearanceRow(.dark, selection: $darkPhotoItem)
-                Divider().overlay(Theme.hairline)
-                appearanceRow(.tinted, selection: $tintPhotoItem)
-
-                Text("仅当 App 的 Info.plist 里 CFBundleIconName 指向这个图标时，系统才会读取 .car 里的外观变体；旧包通常已有该项。")
-                    .font(.system(size: 11, design: .rounded))
-                    .foregroundStyle(Theme.textTertiary)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .glassPanel(cornerRadius: 18)
-            .cardStroke(18)
-        }
-    }
-
-    private func appearanceRow(_ variant: AppearanceVariant, selection: Binding<PhotosPickerItem?>) -> some View {
-        let exists = catalog.hasAppearanceVariant(variant, of: rendition)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Text("\(variant.title)图标")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.textPrimary)
-                if exists {
-                    Text("已添加")
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Theme.accent.opacity(0.14), in: Capsule())
-                }
-                Spacer(minLength: 6)
-                Text(variant.name)
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-            }
-            HStack(spacing: 8) {
-                PhotosPicker(selection: selection, matching: .images, photoLibrary: .shared()) {
-                    Label(exists ? "换一张" : "选择图片", systemImage: "photo")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .glassControl(cornerRadius: 20)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    autoGenerate(variant)
-                } label: {
-                    Label("自动生成", systemImage: "wand.and.stars")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .glassControl(cornerRadius: 20)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
         }
     }
 
@@ -375,48 +293,18 @@ struct RenditionDetailView: View {
 
     // MARK: Work
 
-    private func loadPickedPhoto(_ item: PhotosPickerItem, variant: AppearanceVariant? = nil) {
+    private func loadPickedPhoto(_ item: PhotosPickerItem) {
         isWorking = true
         Task { @MainActor in
-            defer {
-                if variant == nil {
-                    photoItem = nil
-                } else if variant == .dark {
-                    darkPhotoItem = nil
-                } else {
-                    tintPhotoItem = nil
-                }
-            }
+            defer { photoItem = nil }
             guard let data = try? await item.loadTransferable(type: Data.self),
                   let image = UIImage(data: data) else {
                 isWorking = false
                 toast = "无法读取所选图片"
                 return
             }
-            if let variant {
-                addAppearanceVariant(variant, with: image)
-            } else {
-                replace(with: image)
-            }
+            replace(with: image)
         }
-    }
-
-    private func autoGenerate(_ variant: AppearanceVariant) {
-        guard let source = rendition.image else {
-            toast = "这个图标没有可用的像素数据"
-            return
-        }
-        let generated: CGImage?
-        if variant == .dark {
-            generated = AppearanceImageFactory.autoDark(from: source)
-        } else {
-            generated = AppearanceImageFactory.autoTinted(from: source)
-        }
-        guard let generated else {
-            toast = "自动生成失败"
-            return
-        }
-        addAppearanceVariant(variant, with: UIImage(cgImage: generated))
     }
 
     private func addAppearanceVariant(_ variant: AppearanceVariant, with image: UIImage) {
@@ -520,5 +408,140 @@ struct InfoTile: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Theme.cardStroke, lineWidth: 0.7)
         )
+    }
+}
+
+/// iOS 18 外观变体卡片：为选中图标挑一张深色 / 着色图，或自动生成。
+/// 自己管理 PhotosPicker 的选中项并对图片解码，父视图只负责把图片写进 .car。
+struct AppearanceVariantCard: View {
+    let rendition: Rendition
+    let catalog: AssetCatalog
+    let onImage: (AppearanceVariant, UIImage) -> Void
+
+    @State private var darkPhotoItem: PhotosPickerItem?
+    @State private var tintPhotoItem: PhotosPickerItem?
+    @State private var notice: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitleRow(title: "iOS 18 外观变体", systemImage: "circle.lefthalf.filled")
+            VStack(alignment: .leading, spacing: 12) {
+                Text("深色 / 着色图标在 .car 里不是新资源，而是同一个图标名多出来的外观槽位（appearance）。添加后，主屏幕切到对应外观时会自动换用这张图。")
+                    .font(.system(size: 12, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                row(.dark, selection: $darkPhotoItem)
+                Divider().overlay(Theme.hairline)
+                row(.tinted, selection: $tintPhotoItem)
+
+                if let notice {
+                    Text(notice)
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(Theme.danger)
+                }
+
+                Text("仅当 App 的 Info.plist 里 CFBundleIconName 指向这个图标时，系统才会读取 .car 里的外观变体；旧包通常已有该项。")
+                    .font(.system(size: 11, design: .rounded))
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassPanel(cornerRadius: 18)
+            .cardStroke(18)
+        }
+        .onChange(of: darkPhotoItem) { item in
+            guard let item else { return }
+            handle(item, variant: .dark)
+        }
+        .onChange(of: tintPhotoItem) { item in
+            guard let item else { return }
+            handle(item, variant: .tinted)
+        }
+    }
+
+    private func row(_ variant: AppearanceVariant, selection: Binding<PhotosPickerItem?>) -> some View {
+        let exists = catalog.hasAppearanceVariant(variant, of: rendition)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("\(variant.title)图标")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                if exists {
+                    Text("已添加")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Theme.accent.opacity(0.14), in: Capsule())
+                }
+                Spacer(minLength: 6)
+                Text(variant.name)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            HStack(spacing: 8) {
+                PhotosPicker(selection: selection, matching: .images, photoLibrary: .shared()) {
+                    Label(exists ? "换一张" : "选择图片", systemImage: "photo")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .glassControl(cornerRadius: 20)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    autoGenerate(variant)
+                } label: {
+                    Label("自动生成", systemImage: "wand.and.stars")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .glassControl(cornerRadius: 20)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func handle(_ item: PhotosPickerItem, variant: AppearanceVariant) {
+        notice = nil
+        Task { @MainActor in
+            defer {
+                if variant == .dark { darkPhotoItem = nil }
+                if variant == .tinted { tintPhotoItem = nil }
+            }
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data) else {
+                notice = "无法读取所选图片"
+                return
+            }
+            onImage(variant, image)
+        }
+    }
+
+    private func autoGenerate(_ variant: AppearanceVariant) {
+        notice = nil
+        guard let source = rendition.image else {
+            notice = "这个图标没有可用的像素数据"
+            return
+        }
+        let generated = variant == .dark
+            ? AppearanceImageFactory.autoDark(from: source)
+            : AppearanceImageFactory.autoTinted(from: source)
+        guard let generated else {
+            notice = "自动生成失败"
+            return
+        }
+        onImage(variant, UIImage(cgImage: generated))
     }
 }
