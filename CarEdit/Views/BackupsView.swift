@@ -6,6 +6,9 @@ import SwiftUI
 /// touching anything. Restore writes the archive back into the bundle.
 @MainActor
 struct BackupsView: View {
+    /// True while the 备份 tab is selected; the page stays alive across
+    /// tab switches, so reload on becoming active instead of onAppear.
+    var isActive: Bool = true
     @ObservedObject private var cache = InstalledAppsCache.shared
     @State private var backups: [AppBackupInfo] = []
     @State private var toast: String?
@@ -42,13 +45,17 @@ struct BackupsView: View {
                                      set: { if !$0 { restoreTarget = nil } }),
                 titleVisibility: .visible
             ) {
-                Button("恢复原始 car") {
-                    if let target = restoreTarget { restore(target) }
+                Button("恢复并注销桌面") {
+                    if let target = restoreTarget { restore(target, respring: true) }
+                    restoreTarget = nil
+                }
+                Button("仅恢复，稍后注销") {
+                    if let target = restoreTarget { restore(target, respring: false) }
                     restoreTarget = nil
                 }
                 Button("取消", role: .cancel) { restoreTarget = nil }
             } message: {
-                Text("存档的原始 .car 会写回 App 包，图标回到修改前。存档本身保留，可反复恢复。")
+                Text("存档的原始 .car 会写回 App 包，图标回到修改前。存档本身保留，可反复恢复。注销桌面会让主屏短暂黑屏重载。")
             }
             .confirmationDialog(
                 "删除 \(deleteTarget?.appName ?? "") 的存档？",
@@ -69,6 +76,9 @@ struct BackupsView: View {
                 Text("删除后将无法再恢复这个 App 的原始 car；下次修改时会重新存档当时的文件（可能已是改过的）。")
             }
             .onAppear { reload() }
+            .onChange(of: isActive) { active in
+                if active { reload() }
+            }
         }
     }
 
@@ -226,7 +236,7 @@ struct BackupsView: View {
         }
     }
 
-    private func restore(_ backup: AppBackupInfo) {
+    private func restore(_ backup: AppBackupInfo, respring: Bool) {
         // Write to the app's current bundle path when the scan knows it
         // (container paths change across app updates).
         let currentPath = cache.apps.first { $0.bundleID == backup.bundleID }?.cars.first?.url.path
@@ -237,10 +247,14 @@ struct BackupsView: View {
             case .success:
                 IconCache.invalidate(bundleID: backup.bundleID)
                 AppIconImageProvider.invalidate(bundleID: backup.bundleID)
-                toast = "已恢复 \(backup.appName) 的原始 car，正在注销桌面"
-                if let problem = Respring.now() {
-                    respringDiagnostic = problem
-                    showNeoSpring = true
+                if respring {
+                    toast = "已恢复 \(backup.appName) 的原始 car，正在注销桌面"
+                    if let problem = Respring.now() {
+                        respringDiagnostic = problem
+                        showNeoSpring = true
+                    }
+                } else {
+                    toast = "已恢复 \(backup.appName) 的原始 car，注销桌面或重启后生效"
                 }
             case .failure(let error):
                 toast = "恢复失败：\(error.localizedDescription)"

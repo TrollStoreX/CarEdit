@@ -27,16 +27,20 @@ struct RootView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Group {
-                switch tab {
-                case .home:
-                    LibraryView(tabBarVisible: $homeShowsTabBar)
-                case .backups:
-                    BackupsView()
-                case .about:
-                    SettingsView()
-                }
-            }
+            // Keep all three pages alive so switching tabs does not reset
+            // the home navigation stack, search text or scroll position.
+            LibraryView(tabBarVisible: $homeShowsTabBar)
+                .opacity(tab == .home ? 1 : 0)
+                .allowsHitTesting(tab == .home)
+                .accessibilityHidden(tab != .home)
+            BackupsView(isActive: tab == .backups)
+                .opacity(tab == .backups ? 1 : 0)
+                .allowsHitTesting(tab == .backups)
+                .accessibilityHidden(tab != .backups)
+            SettingsView()
+                .opacity(tab == .about ? 1 : 0)
+                .allowsHitTesting(tab == .about)
+                .accessibilityHidden(tab != .about)
             if tab != .home || homeShowsTabBar {
                 liquidTabBar
                     .padding(.horizontal, 42)
