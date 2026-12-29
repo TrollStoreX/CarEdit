@@ -61,6 +61,13 @@ struct InstalledAppsView: View {
         .onChange(of: session.state) { newValue in
             if newValue == .ready { cache.scanIfNeeded() }
         }
+        .onChange(of: cache.lastScanAt) { newValue in
+            guard newValue != nil, cache.scanError == nil else { return }
+            toast = "扫描完成：\(cache.apps.count) 个 App"
+        }
+        .onChange(of: cache.scanError) { newValue in
+            if let newValue { toast = "扫描失败：\(newValue)" }
+        }
     }
 
     // MARK: Engine card
@@ -353,10 +360,19 @@ struct InstalledAppsView: View {
                     .foregroundStyle(Theme.textTertiary)
                 Spacer(minLength: 0)
                 Button {
+                    session.adoptCachedTokensIfPossible()
                     cache.rescan()
                 } label: {
-                    Label(isScanning ? "扫描中…" : "重新扫描", systemImage: "arrow.clockwise")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    if isScanning {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small).tint(Theme.accent)
+                            Text("扫描中…")
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        }
+                    } else {
+                        Label("重新扫描", systemImage: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    }
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.accent)

@@ -20,6 +20,9 @@ final class InstalledAppsCache: ObservableObject {
     /// previous one, via the persisted cache).
     @Published private(set) var hasScanned = false
     @Published private(set) var lastScanAt: Date?
+    /// Incremented per scan; stale results (watchdog-restarted scans)
+    /// are dropped instead of overwriting newer state.
+    private var scanGeneration = 0
 
     private struct Persisted: Codable {
         var apps: [InstalledApp]
@@ -56,6 +59,8 @@ final class InstalledAppsCache: ObservableObject {
     /// Drops the persisted scan cache; the next visit to the
     /// installed-apps page scans once again.
     func clear() {
+        scanGeneration += 1
+        isScanning = false
         apps = []
         scanError = nil
         hasScanned = false
@@ -68,14 +73,19 @@ final class InstalledAppsCache: ObservableObject {
         rescan()
     }
 
-    /// Explicit user-requested refresh.
+    /// Explicit user-requested refresh. Always runs: if a previous
+    /// scan is stuck (directory read blocked), this supersedes it —
+    /// the old result is discarded by generation check. Previously a
+    /// stuck isScanning made every later tap a silent no-op.
     func rescan() {
-        guard !isScanning else { return }
+        scanGeneration += 1
+        let generation = scanGeneration
         isScanning = true
         scanError = nil
         DispatchQueue.global(qos: .userInitiated).async {
             let result = InstalledAppsScanner.scan()
             Task { @MainActor in
+                guard generation == self.scanGeneration else { return }
                 // Keep the previous list if a manual rescan fails to
                 // read the directory (e.g. engine not ready), rather
                 // than blanking the page.
