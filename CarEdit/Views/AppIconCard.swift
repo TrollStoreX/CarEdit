@@ -29,6 +29,9 @@ struct AppIconCard: View {
     @State private var confirmRestore = false
     @State private var alertTitle = ""
     @State private var alertMessage: String?
+    /// Success alerts offer an immediate respring so the new icon shows
+    /// without rebooting.
+    @State private var alertOffersRespring = false
 
     // MARK: Derived state
 
@@ -82,9 +85,21 @@ struct AppIconCard: View {
         }
         .alert(alertTitle, isPresented: Binding(
             get: { alertMessage != nil },
-            set: { if !$0 { alertMessage = nil } }
+            set: { if !$0 { alertMessage = nil; alertOffersRespring = false } }
         )) {
-            Button("好", role: .cancel) { alertMessage = nil }
+            if alertOffersRespring {
+                Button("注销桌面立即生效") {
+                    alertMessage = nil
+                    alertOffersRespring = false
+                    respringNow()
+                }
+                Button("稍后", role: .cancel) {
+                    alertMessage = nil
+                    alertOffersRespring = false
+                }
+            } else {
+                Button("好", role: .cancel) { alertMessage = nil }
+            }
         } message: {
             Text(alertMessage ?? "")
         }
@@ -254,6 +269,13 @@ struct AppIconCard: View {
                     .buttonStyle(SecondaryGlassButtonStyle())
                     .disabled(isBusy)
                 }
+                Button {
+                    respringNow()
+                } label: {
+                    Label("注销桌面", systemImage: "arrow.clockwise.circle")
+                }
+                .buttonStyle(SecondaryGlassButtonStyle())
+                .disabled(isBusy)
             }
 
             if snapshot.hasLayeredIcon {
@@ -280,7 +302,7 @@ struct AppIconCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Text("点图标选图后直接修改 App 包内的 \(car?.name ?? ".car")：修改前自动备份原始 car，改完可用「恢复原始 car」还原。直接修改会破坏 App 资源签名，个别 App 可能自检失败；建议先杀掉目标 App，改完重启设备看新图标。")
+            Text("点图标选图后直接修改 App 包内的 \(car?.name ?? ".car")：修改前自动备份原始 car，改完可用「恢复原始 car」还原。直接修改会破坏 App 资源签名，个别 App 可能自检失败；建议先杀掉目标 App，改完注销桌面看新图标。")
                 .font(.system(size: 10.5, design: .rounded))
                 .foregroundStyle(Theme.textTertiary)
                 .lineSpacing(1.5)
@@ -377,7 +399,8 @@ struct AppIconCard: View {
                     }
                     let original = self.originalBackup ?? write.backup
                     self.alertTitle = "已直接修改 \(self.app.name) 的图标"
-                    self.alertMessage = "\(applied.slot == .dark ? "深色" : "亮色")图标已写入 \(applied.written) 个尺寸，并已写进 App 包（读回校验通过）。\n\n原始 car 已自动备份：\(original.fileName)\n随时可点「恢复原始 car」还原。\n\n重启设备后才能看到新图标。"
+                    self.alertMessage = "\(applied.slot == .dark ? "深色" : "亮色")图标已写入 \(applied.written) 个尺寸，并已写进 App 包（读回校验通过）。\n\n原始 car 已自动备份：\(original.fileName)\n随时可点「恢复原始 car」还原。\n\n注销桌面即可看到新图标，也可以稍后重启设备。"
+                    self.alertOffersRespring = true
                 case .failure(let error):
                     self.alertTitle = "直接修改失败"
                     self.alertMessage = "图标已改到资料库副本，但写进 App 包失败：\(error.localizedDescription)\n\n原始 car 未被改动。可点卡片里的「写回 App 包」重试。"
@@ -398,12 +421,22 @@ struct AppIconCard: View {
                     library.markWrittenBack(doc.url)
                     IconCache.invalidate(bundleID: app.bundleID)
                     alertTitle = "已写回"
-                    alertMessage = "已写入 \(app.name) 的 \(car?.name ?? ".car")。\n原始 car 备份：\((originalBackup ?? write.backup).fileName)，可点「恢复原始 car」还原。\n\n重启设备后才能看到新图标。"
+                    alertMessage = "已写入 \(app.name) 的 \(car?.name ?? ".car")。\n原始 car 备份：\((originalBackup ?? write.backup).fileName)，可点「恢复原始 car」还原。\n\n注销桌面即可看到新图标，也可以稍后重启设备。"
+                    alertOffersRespring = true
                 case .failure(let error):
                     alertTitle = "写回失败"
                     alertMessage = error.localizedDescription
                 }
             }
+        }
+    }
+
+    /// Invalidate the icon cache, then relaunch SpringBoard so the home
+    /// screen re-renders this app's icon from its bundle.
+    private func respringNow() {
+        IconCache.invalidate(bundleID: app.bundleID)
+        if !Respring.now() {
+            toast = "注销桌面失败（可能引擎未开启），请重启设备让图标生效"
         }
     }
 
@@ -427,7 +460,9 @@ struct AppIconCard: View {
                     IconCache.invalidate(bundleID: self.app.bundleID)
                     self.snapshot = nil
                     loadSnapshot()
-                    toast = "已恢复原始 car，图标还原原样（重启后生效）"
+                    self.alertTitle = "已恢复原始 car"
+                    self.alertMessage = "图标已还原原样。注销桌面即可看到，也可以稍后重启设备。"
+                    self.alertOffersRespring = true
                 case .failure(let error):
                     alertTitle = "恢复失败"
                     alertMessage = error.localizedDescription
