@@ -9,7 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// completion handler is always delivered on the main queue.
 @interface TerminusController : NSObject
 
-+ (TerminusController *)sharedController;
+@property (class, nonatomic, readonly) TerminusController *sharedController;
 
 /// YES when the running build is one the Terminus engine knows (24Axxx / 24Bxxx).
 @property (class, nonatomic, readonly) BOOL osSupported;
