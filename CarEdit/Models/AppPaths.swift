@@ -19,8 +19,13 @@ enum AppPaths {
         documents.appendingPathComponent("Inbox", isDirectory: true)
     }
 
+    /// Diagnostic reports from the Terminus engine (sandbox escape logs).
+    static var logs: URL {
+        documents.appendingPathComponent("CarEdit Logs", isDirectory: true)
+    }
+
     static func createDirectoriesIfNeeded() {
-        for url in [library, exports, inbox] {
+        for url in [library, exports, inbox, logs] {
             try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         }
     }

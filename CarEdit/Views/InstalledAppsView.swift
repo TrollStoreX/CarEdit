@@ -1,0 +1,521 @@
+import SwiftUI
+import UIKit
+
+/// Navigation value that pushes the installed-app browser.
+struct InstalledAppsRoute: Hashable {}
+
+@MainActor
+struct InstalledAppsView: View {
+    @Binding var path: NavigationPath
+    @ObservedObject private var session = TerminusSession.shared
+
+    @State private var apps: [InstalledApp] = []
+    @State private var scanError: String?
+    @State private var isScanning = false
+    @State private var query = ""
+    @State private var showLog = false
+    @State private var toast: String?
+    @State private var didAppear = false
+
+    var body: some View {
+        ZStack {
+            AuroraBackground()
+            ScrollView {
+                VStack(spacing: 14) {
+                    engineCard
+                    if session.isPrepared {
+                        appSection
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 40)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .navigationTitle("已安装 App")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(for: InstalledApp.self) { app in
+            AppCarsView(app: app, path: $path)
+        }
+        .sheet(isPresented: $showLog) {
+            TerminusLogView(session: session)
+        }
+        .toast($toast)
+        .onAppear {
+            guard !didAppear else { return }
+            didAppear = true
+            session.refreshStatus()
+            session.adoptCachedTokensIfPossible()
+            if session.isPrepared { scan() }
+        }
+        .onChange(of: session.state) { newValue in
+            if newValue == .ready { scan() }
+        }
+    }
+
+    // MARK: Engine card
+
+    private var engineCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            engineHeader
+            engineBody
+            if TerminusSession.osSupported {
+                readOnlyNote
+            }
+        }
+        .padding(16)
+        .glassPanel(cornerRadius: 24)
+        .cardStroke(24)
+    }
+
+    private var engineHeader: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(engineTint.opacity(0.18))
+                    .frame(width: 42, height: 42)
+                Image(systemName: "cpu")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(engineTint)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Terminus 访问引擎")
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                Text(TerminusSession.deviceSummary)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
+            Text(engineBadgeText)
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .foregroundStyle(engineTint)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(engineTint.opacity(0.15)))
+        }
+    }
+
+    private var engineTint: Color {
+        switch session.state {
+        case .idle: return Theme.accent
+        case .preparing: return Theme.amber
+        case .ready: return Theme.mint
+        case .failed: return Theme.danger
+        }
+    }
+
+    private var engineBadgeText: String {
+        switch session.state {
+        case .idle: return "未开启"
+        case .preparing: return "准备中"
+        case .ready: return "已开启"
+        case .failed: return "失败"
+        }
+    }
+
+    @ViewBuilder
+    private var engineBody: some View {
+        if !TerminusSession.osSupported {
+            unsupportedBody
+        } else {
+            switch session.state {
+            case .idle:
+                idleBody
+            case .preparing:
+                preparingBody
+            case .ready:
+                readyBody
+            case .failed(let message):
+                failedBody(message)
+            }
+        }
+    }
+
+    private var unsupportedBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("当前系统不在引擎支持范围内")
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.textPrimary)
+            Text("Terminus 只支持 iOS 27.0–27.2.1（build 24Axxx / 24Bxxx）。其它系统无法越过沙盒读取其它 App 的安装目录，请继续用「导入」打开 .car。")
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+                .lineSpacing(2)
+            logButtons
+        }
+    }
+
+    private var idleBody: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("开启后可以列出 /var/containers/Bundle/Application 里的已安装 App，并把它们包内的 Assets.car 等资源目录复制进 CarEdit 打开。")
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+                .lineSpacing(2)
+            Text("首次开启需要联网下载对应系统的 kernelcache（约 1–3 分钟），期间请保持 CarEdit 在前台；同一次开机内再次使用会直接复用令牌。")
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+                .lineSpacing(2)
+            Button {
+                session.prepare()
+            } label: {
+                Label("开启访问", systemImage: "lock.open")
+            }
+            .buttonStyle(PrimaryActionStyle())
+            if !session.statusText.isEmpty {
+                statusFootnote
+            }
+            logButtons
+        }
+    }
+
+    private var preparingBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                ProgressView().tint(Theme.textSecondary)
+                Text("正在准备内核访问，请勿离开此页面…")
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            if !session.liveTail.isEmpty {
+                liveLogBox
+            }
+            logButtons
+        }
+    }
+
+    private var readyBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.shield.fill")
+                    .foregroundStyle(Theme.mint)
+                Text("已开启 · 可以读取 App 包内容")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+            }
+            Text("本次开机内有效。重新打开 CarEdit 会自动复用令牌，不需要重新运行引擎。")
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+                .lineSpacing(2)
+            logButtons
+        }
+    }
+
+    private func failedBody(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("开启失败")
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.danger)
+            Text(message)
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+                .lineSpacing(2)
+                .textSelection(.enabled)
+            if !session.statusText.isEmpty {
+                statusFootnote
+            }
+            HStack(spacing: 10) {
+                Button {
+                    session.prepare()
+                } label: {
+                    Label("重试", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(PrimaryActionStyle())
+            }
+            logButtons
+        }
+    }
+
+    private var statusFootnote: some View {
+        Text("最近状态：\(session.statusText)")
+            .font(.system(size: 10.5, design: .monospaced))
+            .foregroundStyle(Theme.textTertiary)
+            .textSelection(.enabled)
+    }
+
+    private var liveLogBox: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(session.liveTail.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.controlFill))
+    }
+
+    private var logButtons: some View {
+        HStack(spacing: 10) {
+            Button {
+                showLog = true
+            } label: {
+                Label("查看日志", systemImage: "doc.text.magnifyingglass")
+            }
+            .buttonStyle(SecondaryGlassButtonStyle())
+
+            Button {
+                exportLog()
+            } label: {
+                Label("导出日志", systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(SecondaryGlassButtonStyle())
+
+            Button {
+                copyLog()
+            } label: {
+                Label("复制", systemImage: "doc.on.doc")
+            }
+            .buttonStyle(SecondaryGlassButtonStyle())
+        }
+    }
+
+    private var readOnlyNote: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "eye")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.textTertiary)
+                .padding(.top, 1)
+            Text("只读验证版：只会把 App 内的 .car 复制到 CarEdit 资料库，不会改动 App 包内的原文件。")
+                .font(.system(size: 11, design: .rounded))
+                .foregroundStyle(Theme.textTertiary)
+                .lineSpacing(1.5)
+        }
+    }
+
+    // MARK: App section
+
+    @ViewBuilder
+    private var appSection: some View {
+        searchField
+
+        if isScanning {
+            HStack(spacing: 10) {
+                ProgressView().tint(Theme.textSecondary)
+                Text("正在扫描已安装的 App…")
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 26)
+            .glassPanel(cornerRadius: 22)
+        } else if let scanError {
+            VStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 26, weight: .light))
+                    .foregroundStyle(Theme.amber)
+                Text(scanError)
+                    .font(.system(size: 12, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                Button("重新扫描") { scan() }
+                    .buttonStyle(SecondaryGlassButtonStyle())
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+            .padding(.horizontal, 16)
+            .glassPanel(cornerRadius: 22)
+        } else if filteredApps.isEmpty {
+            VStack(spacing: 10) {
+                Image(systemName: "shippingbox")
+                    .font(.system(size: 30, weight: .light))
+                    .foregroundStyle(Theme.textTertiary)
+                Text(query.isEmpty ? "没有找到带 .car 的 App" : "没有匹配的 App")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                Text(query.isEmpty ? "扫描了 /var/containers/Bundle/Application，其中的 App 包里都没有 .car 文件。" : "换个关键词试试。")
+                    .font(.system(size: 12, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 26)
+            .padding(.horizontal, 16)
+            .glassPanel(cornerRadius: 22)
+        } else {
+            HStack {
+                Text("\(filteredApps.count) 个 App · \(totalCars) 个 .car")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.textTertiary)
+                Spacer(minLength: 0)
+                Button {
+                    scan()
+                } label: {
+                    Label("重新扫描", systemImage: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.accent)
+            }
+            .padding(.horizontal, 4)
+
+            LazyVStack(spacing: 10) {
+                ForEach(filteredApps) { app in
+                    NavigationLink(value: app) {
+                        appRow(app)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.textTertiary)
+            TextField("搜索 App 名称或 Bundle ID", text: $query)
+                .font(.system(size: 14, design: .rounded))
+                .foregroundStyle(Theme.textPrimary)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 13)
+        .frame(height: 42)
+        .glassPanel(cornerRadius: 21)
+        .cardStroke(21)
+    }
+
+    private var filteredApps: [InstalledApp] {
+        guard !query.isEmpty else { return apps }
+        return apps.filter {
+            $0.name.localizedCaseInsensitiveContains(query)
+                || $0.bundleID.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    private var totalCars: Int {
+        filteredApps.reduce(0) { $0 + $1.cars.count }
+    }
+
+    private func appRow(_ app: InstalledApp) -> some View {
+        HStack(spacing: 13) {
+            AppIconBadge(app: app)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(app.name)
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                Text(app.bundleID)
+                    .font(.system(size: 11, design: .rounded))
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    MetaLabel(text: "\(app.cars.count) 个 .car")
+                    Circle().fill(Theme.textTertiary).frame(width: 2.5, height: 2.5)
+                    MetaLabel(text: Format.bytes(app.totalCarSize))
+                    if !app.version.isEmpty {
+                        Circle().fill(Theme.textTertiary).frame(width: 2.5, height: 2.5)
+                        MetaLabel(text: "v\(app.version)")
+                    }
+                }
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Theme.textTertiary)
+        }
+        .padding(.vertical, 11)
+        .padding(.horizontal, 13)
+        .glassPanel(cornerRadius: 22)
+        .cardStroke(22)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: Actions
+
+    private func scan() {
+        guard !isScanning else { return }
+        isScanning = true
+        scanError = nil
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = InstalledAppsScanner.scan()
+            DispatchQueue.main.async {
+                apps = result.apps
+                scanError = result.unreadableReason
+                isScanning = false
+            }
+        }
+    }
+
+    private func copyLog() {
+        UIPasteboard.general.string = session.reportTextForCurrentState()
+        toast = "日志已复制到剪贴板"
+    }
+
+    private func exportLog() {
+        guard let url = session.exportReport() else {
+            toast = "无法写入日志文件"
+            return
+        }
+        SharePresenter.present(url)
+    }
+}
+
+/// A generated badge standing in for the app icon (no icon decoding needed
+/// before the sandbox is open).
+struct AppIconBadge: View {
+    let app: InstalledApp
+
+    private static let palettes: [[Color]] = [
+        [Color(red: 0.38, green: 0.58, blue: 1.00), Color(red: 0.24, green: 0.36, blue: 0.95)],
+        [Color(red: 0.38, green: 0.90, blue: 0.82), Color(red: 0.16, green: 0.62, blue: 0.62)],
+        [Color(red: 1.00, green: 0.62, blue: 0.40), Color(red: 0.90, green: 0.35, blue: 0.32)],
+        [Color(red: 0.76, green: 0.52, blue: 1.00), Color(red: 0.48, green: 0.30, blue: 0.86)],
+        [Color(red: 1.00, green: 0.78, blue: 0.38), Color(red: 0.90, green: 0.52, blue: 0.18)],
+        [Color(red: 0.42, green: 0.76, blue: 0.98), Color(red: 0.20, green: 0.48, blue: 0.84)]
+    ]
+
+    private var palette: [Color] {
+        var hash: UInt64 = 1469598103934665603
+        for byte in app.bundleID.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1099511628211
+        }
+        return Self.palettes[Int(hash % UInt64(Self.palettes.count))]
+    }
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 13, style: .continuous)
+            .fill(LinearGradient(colors: palette, startPoint: .topLeading, endPoint: .bottomTrailing))
+            .frame(width: 46, height: 46)
+            .overlay(
+                Text(String(app.name.prefix(1)))
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(.white.opacity(0.25), lineWidth: 0.8)
+            )
+    }
+}
+
+/// Small capsule button used inside cards.
+struct SecondaryGlassButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .background(Capsule().fill(Theme.controlFill))
+            .overlay(Capsule().strokeBorder(Theme.cardStroke, lineWidth: 0.8))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}

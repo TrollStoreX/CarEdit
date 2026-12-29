@@ -194,6 +194,26 @@ final class LibraryStore: ObservableObject {
         return candidate
     }
 
+    // MARK: Installed app import
+
+    /// Copies a `.car` that lives inside an installed app bundle into the library.
+    /// Blocking file IO: call from a background queue.
+    nonisolated static func copyCarFromApp(_ source: URL, preferredName: String) throws -> URL {
+        AppPaths.createDirectoriesIfNeeded()
+        let safe = preferredName.replacingOccurrences(of: "/", with: "-")
+        let destination = uniqueDestination(for: safe, in: AppPaths.library)
+        try FileManager.default.copyItem(at: source, to: destination)
+        return destination
+    }
+
+    /// Registers a file that was already copied into the library and returns its document.
+    @discardableResult
+    func registerImportedFile(at url: URL) -> CarDocument? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        refresh()
+        return CarDocument.make(url: url)
+    }
+
     // MARK: Mutations
 
     func delete(_ doc: CarDocument) {

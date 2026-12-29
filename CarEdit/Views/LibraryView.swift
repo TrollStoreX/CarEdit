@@ -62,6 +62,9 @@ struct LibraryView: View {
             .navigationDestination(for: CarDocument.self) { document in
                 CatalogBrowserView(document: document)
             }
+            .navigationDestination(for: InstalledAppsRoute.self) { _ in
+                InstalledAppsView(path: $path)
+            }
             .toolbar { toolbarContent }
             .sheet(item: $activeSheet) { sheet in
                 sheetContent(sheet)
@@ -195,6 +198,8 @@ struct LibraryView: View {
             VStack(spacing: 16) {
                 summaryPanel
 
+                installedAppsEntry
+
                 if filteredDocuments.isEmpty {
                     emptyState
                 } else {
@@ -246,6 +251,41 @@ struct LibraryView: View {
         .padding(18)
         .glassPanel(cornerRadius: 26)
         .cardStroke(26)
+    }
+
+    private var installedAppsEntry: some View {
+        NavigationLink(value: InstalledAppsRoute()) {
+            HStack(spacing: 13) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Theme.accent.opacity(0.18))
+                        .frame(width: 42, height: 42)
+                    Image(systemName: "square.grid.2x2.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("已安装 App 的 .car")
+                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("直接读取微信等 App 包内的资源目录（iOS 27）")
+                        .font(.system(size: 12, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .glassPanel(cornerRadius: 22)
+            .cardStroke(22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var divider: some View {

@@ -5,6 +5,7 @@ iOS 上的 `.car` 资源目录编辑器 —— 从 [Santander](https://github.co
 ## 功能
 
 - 导入 / 导出 `.car` 文件（文件 App、AirDrop、Open in）
+- **已安装 App**：在 iOS 27.0–27.2.1 上开启沙盒访问后，直接列出 `/var/containers/Bundle/Application` 里的 App，浏览并把微信等 App 包内的 `.car` 复制到资料库打开
 - 按类型分组浏览全部资源：图片、图标、图片集、颜色、PDF、SVG、原始数据
 - 网格 / 列表两种布局，支持搜索与按类型筛选
 - 大图预览与完整元数据（像素尺寸、缩放、idiom、外观、色域、元素 / 部件、数据大小）
@@ -17,7 +18,24 @@ iOS 上的 `.car` 资源目录编辑器 —— 从 [Santander](https://github.co
 
 - `.car` 的读写走 iOS 自带的私有框架 `CoreUI`（`CUICatalog`、`CUIMutableCommonAssetStorage`、`CSIGenerator`、`CSIBitmapWrapper`），通过弱链接的 `.tbd` 桩接入，**不需要越狱，也不需要任何 `com.apple.private.*` 权限**。
 - 界面为 SwiftUI；iOS 26 的真机由系统自动套用 Liquid Glass，自定义面板调用 `glassEffect`。
-- 所有文件都留在 App 沙盒内，不联网。
+- 普通文件都留在 App 沙盒内；只有「已安装 App」在用户手动开启后才会走内核引擎读取其它 App 的安装目录。
+
+## 已安装 App（沙盒访问引擎，只读验证版）
+
+从 [FilzaJailed27](https://github.com/34306/FilzaJailed27) 移植了沙盒逃逸部分，裁剪掉了所有 Filza 专属 Hook：
+
+- `Vendor/Terminus/terminus/` —— Terminus 引擎（ANE 内核读写 + kernel patchfinder，仅 iOS 27.0–27.2.1，即 build `24Axxx` / `24Bxxx`）。ANE 载体模板（HWX）通过链接器 `-sectcreate` 嵌进主程序 `__HWX` 段。
+- `Vendor/Terminus/terminus_bridge.*` —— 来自 FilzaJailed27 的桥接层：签发并消费 `/` 与 `/private/var` 的沙盒扩展令牌，同一次开机内缓存复用。
+- `Vendor/Terminus/TerminusController.*` —— CarEdit 自己的 ObjC 包装，供 Swift 调用。
+
+行为：
+
+1. 进入「已安装 App 页」点「开启访问」时才运行引擎；首次需要联网下载对应系统的 kernelcache（约 1–3 分钟）。
+2. 开启后浏览 App 列表及其中的 `.car`；点按会**复制到 CarEdit 资料库**再用现有编辑器打开。
+3. **当前版本只读**：不会写回 App 包内的原文件（`terminus_bundle_window` / `terminus_take_ownership` 已移植但未启用）。
+4. 引擎每次运行的状态与日志会写入 `Documents/CarEdit Logs/`，页面里可查看、复制、导出（也出现在「文件」App 的 CarEdit 目录）。
+
+注意：内核引擎本身有风险，失败时可查看导出的日志；仅支持上述系统版本，其它系统上「已安装 App」页只显示不支持说明。
 
 ## 构建
 
@@ -30,6 +48,8 @@ xcodebuild -project CarEdit.xcodeproj -scheme CarEdit -configuration Release \
   -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO archive
 ```
 
+Terminus 引擎要求 **iOS 27 SDK**（`vm_statistics64` 的 `_Static_assert`），CI 用带 Xcode 27 的 `xcode-27` 运行器；`macos-26-intel` 的 SDK 26.5 编不过。
+
 推送到 `main` 后 GitHub Actions 会自动编译并发布未签名 IPA（`CarEdit-x.y.z-n.ipa`），用自己的签名工具（AltStore / SideStore / ESign / Sideloadly…）重签安装。
 
 ## 目录
@@ -37,10 +57,14 @@ xcodebuild -project CarEdit.xcodeproj -scheme CarEdit -configuration Release \
 ```
 CarEdit/                 App 源码（SwiftUI）
 Vendor/AssetCatalogKit/  本地 Swift Package：CoreUI 桥接 + .car 读写
+Vendor/Terminus/         沙盒访问引擎（从 FilzaJailed27 移植，GPL-3.0）
 project.yml              XcodeGen 工程描述
 .github/workflows/       云端构建
 ```
 
 ## 许可
 
-本项目代码 MIT。`.car` 解析与写入逻辑改自 Santander / SantanderWrappers（MIT，© Serena），CoreUI 私有接口声明同样来自该 MIT 授权项目。
+CarEdit 以 **GNU GPL-3.0** 授权（见 `LICENSE`）。
+
+- `.car` 解析与写入逻辑改自 Santander / SantanderWrappers（MIT，© Serena），CoreUI 私有接口声明同样来自该 MIT 授权项目。
+- 沙盒访问引擎移植自 [FilzaJailed27](https://github.com/34306/FilzaJailed27)（GPL-3.0）；其内置的 Terminus 为 GPL-3.0（© The Terminus Team，见 `Vendor/Terminus/terminus/LICENSE.txt`），libgrabkernel2 与 partial 为 MIT。
