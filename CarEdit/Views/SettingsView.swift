@@ -2,9 +2,19 @@ import SwiftUI
 import AssetCatalogKit
 
 struct SettingsView: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var toast: String?
+    @State private var licenseSheet: LicenseSheet?
+
+    enum LicenseSheet: Identifiable {
+        case terminus
+        case caredit
+        var id: String { self == .terminus ? "terminus" : "caredit" }
+        var title: String { self == .terminus ? "Terminus 开源协议" : "CarEdit 开源协议" }
+        var resource: (name: String, ext: String?) {
+            self == .terminus ? ("LICENSE", "txt") : ("LICENSE", nil)
+        }
+    }
 
     /// Creator / distribution channel.
     private let creatorURL = URL(string: "https://t.me/iOS_TrollStore")!
@@ -42,13 +52,8 @@ struct SettingsView: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            .navigationTitle("关于与诊断")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("完成") { dismiss() }
-                }
-            }
+            .navigationTitle("关于")
+            .navigationBarTitleDisplayMode(.large)
             .toast($toast)
         }
     }
@@ -222,10 +227,21 @@ struct SettingsView: View {
                 .font(.system(size: 11, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(3)
+
+            HStack(spacing: 10) {
+                Button("Terminus 协议全文") { licenseSheet = .terminus }
+                    .buttonStyle(SecondaryGlassButtonStyle())
+                Button("CarEdit 协议全文") { licenseSheet = .caredit }
+                    .buttonStyle(SecondaryGlassButtonStyle())
+            }
+            .padding(.top, 4)
         }
         .padding(16)
         .glassPanel(cornerRadius: 22)
         .cardStroke(22)
+        .sheet(item: $licenseSheet) { sheet in
+            LicenseTextView(title: sheet.title, resource: sheet.resource)
+        }
     }
 
     // MARK: Creator
@@ -285,5 +301,42 @@ struct SettingsView: View {
         .padding(16)
         .glassPanel(cornerRadius: 22)
         .cardStroke(22)
+    }
+}
+
+/// Full bundled license text (Terminus LICENSE.txt / CarEdit LICENSE),
+/// both shipped as bundle resources.
+struct LicenseTextView: View {
+    let title: String
+    let resource: (name: String, ext: String?)
+    @Environment(\.dismiss) private var dismiss
+
+    private var text: String {
+        guard let url = Bundle.main.url(forResource: resource.name, withExtension: resource.ext),
+              let content = try? String(contentsOf: url, encoding: .utf8) else {
+            return "未能读取协议文件。"
+        }
+        return content
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(text)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .textSelection(.enabled)
+            }
+            .background(AuroraBackground())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
     }
 }

@@ -3,10 +3,6 @@ import SwiftUI
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryStore
 
-    /// Provided by `RootView`: false while a detail page is pushed, so the
-    /// floating tab bar hides behind it. Nil when shown standalone.
-    var tabBarVisible: Binding<Bool>? = nil
-
     @State private var path = NavigationPath()
     @State private var query = ""
     @State private var activeSheet: LibrarySheet?
@@ -23,14 +19,8 @@ struct LibraryView: View {
     /// and then never report anything back.
     enum LibrarySheet: Identifiable {
         case importer
-        case settings
 
-        var id: String {
-            switch self {
-            case .importer: return "importer"
-            case .settings: return "settings"
-            }
-        }
+        var id: String { "importer" }
     }
 
     enum SortOrder: String, CaseIterable, Identifiable {
@@ -71,9 +61,6 @@ struct LibraryView: View {
                 InstalledAppsView(path: $path)
             }
             .toolbar { toolbarContent }
-            .onChange(of: path.count) { count in
-                tabBarVisible?.wrappedValue = count == 0
-            }
             .sheet(item: $activeSheet) { sheet in
                 sheetContent(sheet)
             }
@@ -122,7 +109,6 @@ struct LibraryView: View {
                 if let error = library.lastError { toast = error }
             }
             .onAppear {
-                tabBarVisible?.wrappedValue = path.count == 0
                 library.importPendingFilesIfNeeded()
                 library.refresh()
                 if let notice = library.inboxNotice {
@@ -151,9 +137,6 @@ struct LibraryView: View {
                 activeSheet = nil
             }
             .ignoresSafeArea()
-
-        case .settings:
-            SettingsView()
         }
     }
 
@@ -220,11 +203,7 @@ struct LibraryView: View {
     private var scrollContent: some View {
         ScrollView {
             VStack(spacing: 16) {
-                summaryPanel
-
                 installedAppsEntry
-
-                clearCacheEntry
 
                 if filteredDocuments.isEmpty {
                     emptyState
@@ -238,6 +217,8 @@ struct LibraryView: View {
 
                 footerNote
 
+                clearCacheEntry
+
                 telegramEntry
             }
             .padding(.horizontal, 18)
@@ -247,73 +228,60 @@ struct LibraryView: View {
         .scrollIndicators(.hidden)
     }
 
-    private var summaryPanel: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("CAR 资源工作台")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("浏览、替换并导出 .car 资源目录")
-                        .font(.system(size: 13, weight: .regular, design: .rounded))
-                        .foregroundStyle(Theme.textSecondary)
+    /// 修改已安装应用图标 is hard-gated to iOS 27.0–27.2.1 (the
+    /// Terminus engine's supported range). On any other system the
+    /// entry is greyed out and tapping it only explains the limit —
+    /// the installed-apps page is never entered.
+    private var installedAppsEntry: some View {
+        Group {
+            if TerminusSession.osSupported {
+                NavigationLink(value: InstalledAppsRoute()) {
+                    installedAppsEntryLabel
                 }
-                Spacer(minLength: 0)
+                .buttonStyle(.plain)
+            } else {
                 Button {
-                    activeSheet = .importer
+                    let v = ProcessInfo.processInfo.operatingSystemVersion
+                    toast = "仅 iOS 27.0 - 27.2.1 可用，当前系统 iOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
                 } label: {
-                    Label("导入", systemImage: "plus")
+                    installedAppsEntryLabel
                 }
-                .buttonStyle(PrimaryActionStyle())
-                .fixedSize()
-            }
-
-            HStack(spacing: 0) {
-                statItem(value: "\(visibleDocuments.count)", title: "个文件")
-                divider
-                statItem(value: Format.bytes(totalSize), title: "总占用")
-                divider
-                statItem(value: "26", title: "Liquid Glass")
+                .buttonStyle(.plain)
+                .opacity(0.55)
             }
         }
-        .padding(18)
-        .glassPanel(cornerRadius: 26)
-        .cardStroke(26)
     }
 
-    private var installedAppsEntry: some View {
-        NavigationLink(value: InstalledAppsRoute()) {
-            HStack(spacing: 13) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Theme.accent.opacity(0.18))
-                        .frame(width: 42, height: 42)
-                    Image(systemName: "square.grid.2x2.fill")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("已安装 App 的 .car")
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("直接读取微信等 App 包内的资源目录（iOS 27）")
-                        .font(.system(size: 12, design: .rounded))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Theme.textTertiary)
+    private var installedAppsEntryLabel: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Theme.accent.opacity(0.18))
+                    .frame(width: 52, height: 52)
+                Image(systemName: "app.badge")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
             }
-            .padding(.vertical, 12)
-            .padding(.horizontal, 14)
-            .glassPanel(cornerRadius: 22)
-            .cardStroke(22)
-            .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 4) {
+                Text("修改已安装应用图标")
+                    .font(.system(size: 18, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                Text("直接读取修改应用 .car 包内的资源目录（iOS 27.0 - iOS 27.2.1）")
+                    .font(.system(size: 12, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: TerminusSession.osSupported ? "chevron.right" : "lock.fill")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Theme.textTertiary)
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 16)
+        .padding(.horizontal, 16)
+        .glassPanel(cornerRadius: 22)
+        .cardStroke(22)
+        .contentShape(Rectangle())
     }
 
     private var divider: some View {
@@ -417,12 +385,11 @@ struct LibraryView: View {
     private var telegramEntry: some View {
         Link(destination: URL(string: "https://t.me/iOS_TrollStore")!) {
             HStack(spacing: 12) {
-                Image(systemName: "paperplane.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(Theme.accentGradient))
+                Image("TelegramIcon")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 42, height: 42)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Telegram 巨魔商店频道")
                         .font(.system(size: 15, weight: .semibold, design: .rounded))
@@ -554,13 +521,6 @@ struct LibraryView: View {
                 }
             } label: {
                 Image(systemName: "arrow.up.arrow.down.circle")
-            }
-        }
-        ToolbarItem(placement: .navigationBarTrailing) {
-            Button {
-                activeSheet = .settings
-            } label: {
-                Image(systemName: "gearshape")
             }
         }
     }
