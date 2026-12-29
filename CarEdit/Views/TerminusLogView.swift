@@ -62,7 +62,7 @@ struct TerminusLogView: View {
             infoRow("设备", TerminusSession.deviceSummary)
             infoRow("App", "CarEdit \(TerminusSession.appVersion)")
             infoRow("系统支持", TerminusSession.osSupported ? "是（iOS 27.0–27.2.1）" : "否（仅 iOS 27.0–27.2.1）")
-            let status = session.statusText.isEmpty ? TerminusController.recordedStatus() : session.statusText
+            let status = session.statusText.isEmpty ? TerminusController.recordedStatus : session.statusText
             if !status.isEmpty {
                 infoRow("最近状态", status)
             }

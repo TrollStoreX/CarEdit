@@ -23,8 +23,8 @@ final class TerminusSession: ObservableObject {
     @Published private(set) var failureMessage: String = ""
     @Published private(set) var logFileURL: URL?
 
-    static var osSupported: Bool { TerminusController.isOSSupported() }
-    static var deviceSummary: String { TerminusController.deviceSummary() }
+    static var osSupported: Bool { TerminusController.osSupported }
+    static var deviceSummary: String { TerminusController.deviceSummary }
     static var appVersion: String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
@@ -37,19 +37,19 @@ final class TerminusSession: ObservableObject {
     private var runStartedAt: Date?
 
     private init() {
-        statusText = TerminusController.recordedStatus()
+        statusText = TerminusController.recordedStatus
     }
 
     var isPrepared: Bool {
-        TerminusController.sharedController().isPrepared || state == .ready
+        TerminusController.sharedController.isPrepared || state == .ready
     }
 
     /// Cheap attempt to reuse the tokens issued earlier in this boot.
     func adoptCachedTokensIfPossible() {
-        guard state == .idle, !TerminusController.sharedController().isPrepared else { return }
-        TerminusController.sharedController().adoptCachedTokens { [weak self] adopted in
+        guard state == .idle, !TerminusController.sharedController.isPrepared else { return }
+        TerminusController.sharedController.adoptCachedTokens { [weak self] adopted in
             guard adopted, let self else { return }
-            self.statusText = TerminusController.recordedStatus()
+            self.statusText = TerminusController.recordedStatus
             self.state = .ready
         }
     }
@@ -69,10 +69,10 @@ final class TerminusSession: ObservableObject {
         writeReport(to: url, outcome: "进行中", message: "")
         startPolling()
 
-        TerminusController.sharedController().prepare { [weak self] ok, message in
+        TerminusController.sharedController.prepare { [weak self] ok, message in
             guard let self else { return }
             self.stopPolling()
-            self.statusText = TerminusController.recordedStatus()
+            self.statusText = TerminusController.recordedStatus
             if ok {
                 self.state = .ready
                 self.writeReport(to: url, outcome: "成功", message: message)
@@ -102,7 +102,7 @@ final class TerminusSession: ObservableObject {
 
     private func pollOnce() {
         ticks += 1
-        let lines = TerminusController.engineLog()
+        let lines = TerminusController.engineLog
             .split(separator: "\n", omittingEmptySubsequences: true)
             .map(String.init)
         if !lines.isEmpty {
@@ -139,13 +139,13 @@ final class TerminusSession: ObservableObject {
         lines.append("时间: \(Self.displayStamp(Date()))")
         lines.append("系统支持: \(Self.osSupported ? "是（iOS 27.0–27.2.1）" : "否（仅支持 iOS 27.0–27.2.1）")")
         lines.append("结果: \(outcome)\(message.isEmpty ? "" : " — \(message)")")
-        lines.append("引擎状态: \(TerminusController.recordedStatus())")
+        lines.append("引擎状态: \(TerminusController.recordedStatus)")
         if let started = runStartedAt, state == .preparing || outcome == "进行中" {
             lines.append("已运行: \(Int(Date().timeIntervalSince(started))) 秒")
         }
         lines.append("")
         lines.append("--- 引擎日志（本次进程）---")
-        let log = TerminusController.engineLog()
+        let log = TerminusController.engineLog
         lines.append(log.isEmpty ? "(暂无日志)" : log)
         return lines.joined(separator: "\n") + "\n"
     }
@@ -157,7 +157,7 @@ final class TerminusSession: ObservableObject {
 
     /// Latest one-line status without running anything.
     func refreshStatus() {
-        statusText = TerminusController.recordedStatus()
+        statusText = TerminusController.recordedStatus
     }
 
     /// Writes a fresh report reflecting the current state and returns its URL

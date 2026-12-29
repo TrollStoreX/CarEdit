@@ -9,23 +9,23 @@ NS_ASSUME_NONNULL_BEGIN
 /// completion handler is always delivered on the main queue.
 @interface TerminusController : NSObject
 
-+ (instancetype)sharedController;
++ (TerminusController *)sharedController;
 
 /// YES when the running build is one the Terminus engine knows (24Axxx / 24Bxxx).
-+ (BOOL)isOSSupported;
+@property (class, nonatomic, readonly) BOOL osSupported;
 
 /// e.g. "iPhone17,2 · iOS 27.0.1 (24A446)".
-+ (NSString *)deviceSummary;
+@property (class, nonatomic, readonly) NSString *deviceSummary;
 
 /// Last outcome recorded by the engine in this process, or the last line of
 /// Documents/terminus_status.txt from an earlier process, or "".
-+ (NSString *)recordedStatus;
+@property (class, nonatomic, readonly) NSString *recordedStatus;
 
 /// Head + tail of what the engine logged in this process (newline separated).
-+ (NSString *)engineLog;
+@property (class, nonatomic, readonly) NSString *engineLog;
 
 /// Most recent engine log line ("" before anything ran). Cheap; used for polling.
-+ (NSString *)lastLogLine;
+@property (class, nonatomic, readonly) NSString *lastLogLine;
 
 /// YES once a sandbox token has been consumed by this process.
 @property (nonatomic, readonly) BOOL isPrepared;

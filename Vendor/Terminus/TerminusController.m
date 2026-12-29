@@ -16,7 +16,7 @@ static NSString *TerminusSysctlString(const char *name) {
     BOOL _prepared;   // read/written on the main queue only
 }
 
-+ (instancetype)sharedController {
++ (TerminusController *)sharedController {
     static TerminusController *controller;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ controller = [TerminusController new]; });
@@ -30,7 +30,7 @@ static NSString *TerminusSysctlString(const char *name) {
     return self;
 }
 
-+ (BOOL)isOSSupported {
++ (BOOL)osSupported {
     return terminus_os_supported() ? YES : NO;
 }
 
