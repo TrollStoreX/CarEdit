@@ -10,6 +10,7 @@ struct AppCarsView: View {
 
     @State private var cars: [AppCarFile]
     @State private var query = ""
+    @State private var isRefreshing = false
     @State private var importingID: String?
     @State private var importedIDs: Set<String> = []
     @State private var errorText: String?
@@ -42,7 +43,23 @@ struct AppCarsView: View {
         }
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { refreshCars() }
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                // Explicit refresh only: entering this page (or coming
+                // back from the editor) never rescans the bundle.
+                Button {
+                    refreshCars()
+                } label: {
+                    if isRefreshing {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+                .disabled(isRefreshing)
+                .accessibilityLabel("刷新 .car 列表")
+            }
+        }
     }
 
     // MARK: Header
@@ -114,7 +131,7 @@ struct AppCarsView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.accent)
                 .padding(.top, 1)
-            Text("点按 .car 会先复制到 CarEdit 资料库再打开；对副本的修改不会自动写回 App 包，需要在图标卡片里点「写回 App 包」。")
+            Text("在上方图标卡片里选图会直接修改 App 包内的图标，并自动备份原始 .car，可随时恢复。点按下方 .car 是复制到资料库打开编辑，改完需手动写回。")
                 .font(.system(size: 11.5, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(1.5)
@@ -280,18 +297,28 @@ struct AppCarsView: View {
 
     // MARK: Actions
 
+    /// Manual refresh (toolbar button) — the only path that re-lists
+    /// this app's bundle.
     private func refreshCars() {
-        let bundleURL = app.bundleURL
-        DispatchQueue.global(qos: .userInitiated).async {
-            let fresh = InstalledAppsScanner.cars(in: bundleURL)
-            DispatchQueue.main.async {
-                if !fresh.isEmpty { cars = fresh }
-            }
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        InstalledAppsCache.shared.refreshCars(for: app) { fresh in
+            isRefreshing = false
+            if !fresh.isEmpty { cars = fresh }
         }
     }
 
     private func importCar(_ car: AppCarFile) {
         guard importingID == nil else { return }
+        // Reuse the existing working copy instead of piling up duplicates
+        // ("微信-Assets 2.car", "3.car", ...) that the icon card and the
+        // browser then disagree about. Delete it in the library to start
+        // over from the app bundle.
+        if let existing = library.document(forCarPath: car.url.path) {
+            importedIDs.insert(car.id)
+            path.append(existing)
+            return
+        }
         importingID = car.id
         errorText = nil
         let preferred = Self.importName(app: app, car: car)

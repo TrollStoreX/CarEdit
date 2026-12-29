@@ -8,14 +8,19 @@ struct InstalledAppsRoute: Hashable {}
 struct InstalledAppsView: View {
     @Binding var path: NavigationPath
     @ObservedObject private var session = TerminusSession.shared
+    /// Scan results are cached for this launch: entering this page again
+    /// does not rescan the app directory. Only the first scan after the
+    /// engine is ready, 「重新扫描」 and pull-to-refresh scan.
+    @ObservedObject private var cache = InstalledAppsCache.shared
 
-    @State private var apps: [InstalledApp] = []
-    @State private var scanError: String?
-    @State private var isScanning = false
     @State private var query = ""
     @State private var showLog = false
     @State private var toast: String?
     @State private var didAppear = false
+
+    private var apps: [InstalledApp] { cache.apps }
+    private var scanError: String? { cache.scanError }
+    private var isScanning: Bool { cache.isScanning }
 
     var body: some View {
         ZStack {
@@ -32,6 +37,10 @@ struct InstalledAppsView: View {
                 .padding(.bottom, 40)
             }
             .scrollIndicators(.hidden)
+            .refreshable {
+                // Pull to refresh is an explicit refresh.
+                if session.isPrepared { cache.rescan() }
+            }
         }
         .navigationTitle("已安装 App")
         .navigationBarTitleDisplayMode(.inline)
@@ -47,10 +56,10 @@ struct InstalledAppsView: View {
             didAppear = true
             session.refreshStatus()
             session.adoptCachedTokensIfPossible()
-            if session.isPrepared { scan() }
+            if session.isPrepared { cache.scanIfNeeded() }
         }
         .onChange(of: session.state) { newValue in
-            if newValue == .ready { scan() }
+            if newValue == .ready { cache.scanIfNeeded() }
         }
     }
 
@@ -281,7 +290,7 @@ struct InstalledAppsView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.textTertiary)
                 .padding(.top, 1)
-            Text("只读验证版：只会把 App 内的 .car 复制到 CarEdit 资料库，不会改动 App 包内的原文件。")
+            Text("修改图标会直接写回 App 包，写回前自动备份原始 .car，可随时恢复。列表只在首次开启时扫描一次，之后点「重新扫描」或下拉才刷新。")
                 .font(.system(size: 11, design: .rounded))
                 .foregroundStyle(Theme.textTertiary)
                 .lineSpacing(1.5)
@@ -294,7 +303,7 @@ struct InstalledAppsView: View {
     private var appSection: some View {
         searchField
 
-        if isScanning {
+        if isScanning && apps.isEmpty {
             HStack(spacing: 10) {
                 ProgressView().tint(Theme.textSecondary)
                 Text("正在扫描已安装的 App…")
@@ -313,7 +322,7 @@ struct InstalledAppsView: View {
                     .font(.system(size: 12, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
-                Button("重新扫描") { scan() }
+                Button("重新扫描") { cache.rescan() }
                     .buttonStyle(SecondaryGlassButtonStyle())
             }
             .frame(maxWidth: .infinity)
@@ -344,9 +353,9 @@ struct InstalledAppsView: View {
                     .foregroundStyle(Theme.textTertiary)
                 Spacer(minLength: 0)
                 Button {
-                    scan()
+                    cache.rescan()
                 } label: {
-                    Label("重新扫描", systemImage: "arrow.clockwise")
+                    Label(isScanning ? "扫描中…" : "重新扫描", systemImage: "arrow.clockwise")
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                 }
                 .buttonStyle(.plain)
@@ -438,20 +447,6 @@ struct InstalledAppsView: View {
     }
 
     // MARK: Actions
-
-    private func scan() {
-        guard !isScanning else { return }
-        isScanning = true
-        scanError = nil
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = InstalledAppsScanner.scan()
-            DispatchQueue.main.async {
-                apps = result.apps
-                scanError = result.unreadableReason
-                isScanning = false
-            }
-        }
-    }
 
     private func copyLog() {
         UIPasteboard.general.string = session.reportTextForCurrentState()

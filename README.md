@@ -72,3 +72,17 @@ CarEdit 以 **GNU GPL-3.0** 授权（见 `LICENSE`）。
 
 - `.car` 解析与写入逻辑改自 Santander / SantanderWrappers（MIT，© Serena），CoreUI 私有接口声明同样来自该 MIT 授权项目。
 - 沙盒访问引擎移植自 [FilzaJailed27](https://github.com/34306/FilzaJailed27)（GPL-3.0）；其内置的 Terminus 为 GPL-3.0（© The Terminus Team，见 `Vendor/Terminus/terminus/LICENSE.txt`），libgrabkernel2 与 partial 为 MIT。
+
+## v1.7.1 修复（已安装 App 图标修改错乱 / 改不动）
+
+- 内部链接 rendition 不再把共享大画布写进每个尺寸槽位，改为槽位尺寸的独立像素 rendition（旧写法会渲染成旧图标套小图）。
+- 图标批量替换按图标家族匹配（AppIcon / AppIcon60x60 / AppIcon_1024…），不再只改 1024 一张；深色变体只克隆基础条目。
+- 同一 App 的 .car 只保留一份工作副本，origin 每次刷新到当前容器路径，避免编辑/写回不是同一份、或写回旧路径。
+- 写回后读回校验字节一致才报成功；所有权未真正转移时明确报错；备份文件名防同秒碰撞。
+- App 包根目录有散装图标 PNG 时在图标卡片里提示（只改 .car 可能不变）。
+
+## v1.7.2（直接修改 + 恢复按钮 + 不自动刷新目录）
+
+- 图标卡片选图点「应用」后直接修改已安装 App：自动备份原始 .car 后写回 App 包并读回校验，不再需要手动点「写回 App 包」（写回失败时该按钮才出现用于重试）。
+- 「恢复原始 car」按钮：恢复的是首次修改前自动备份的原始 .car（不是上一次修改前的中间状态），资料库副本同步恢复。
+- 已安装 App 目录只在首次开启引擎时扫描一次并缓存；进出页面不再刷新，点「重新扫描」或下拉才刷新。单个 App 的 .car 列表同理，右上角按钮手动刷新。

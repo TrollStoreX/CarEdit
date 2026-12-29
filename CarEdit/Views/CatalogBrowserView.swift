@@ -76,7 +76,7 @@ struct CatalogBrowserView: View {
             Button("写回 App 包") { writeBackToApp() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("会用这份资料库副本替换 App 包里的原 .car，并破坏它的资源签名；原文件会先备份，可在「已安装 App」页的图标卡片里用「还原原文件」恢复。写回后需要重启设备生效。")
+            Text("会用这份资料库副本替换 App 包里的原 .car，并破坏它的资源签名；原文件会先备份，可在「已安装 App」页的图标卡片里用「恢复原始 car」恢复。写回后需要重启设备生效。")
         }
         .alert("写回 App 包", isPresented: Binding(
             get: { writeAlert != nil },

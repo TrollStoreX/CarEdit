@@ -156,7 +156,7 @@ final class CatalogService {
     /// Adds the variant to every pixel-carrying icon rendition of the same asset
     /// (all idioms / sizes), writing the .car once. Completion returns how many
     /// renditions were written.
-    func addAppearanceVariantToAsset(of rendition: Rendition, variant: AppearanceVariant,
+    func addAppearanceVariantToAsset(of rendition: Rendition, iconName: String? = nil, variant: AppearanceVariant,
                                      in catalog: AssetCatalog, fileURL: URL, with image: UIImage,
                                      completion: @escaping (Result<Int, Error>) -> Void) {
         guard let cgImage = image.cgImage else {
@@ -167,7 +167,7 @@ final class CatalogService {
             let result = Result { () -> Int in
                 var count = 0
                 try Self.mutateCopy(of: fileURL) { tmp in
-                    count = try catalog.addAppearanceVariantToAsset(of: rendition, variant: variant, image: cgImage, at: tmp)
+                    count = try catalog.addAppearanceVariantToAsset(of: rendition, iconName: iconName, variant: variant, image: cgImage, at: tmp)
                 }
                 return count
             }
@@ -182,7 +182,7 @@ final class CatalogService {
     /// Replaces the base (light) icon renditions of the icon asset — every size /
     /// idiom sharing the asset name, without an appearance override. Completion
     /// returns how many renditions were rewritten.
-    func replaceBaseIcon(of rendition: Rendition, in catalog: AssetCatalog, fileURL: URL,
+    func replaceBaseIcon(of rendition: Rendition, iconName: String? = nil, in catalog: AssetCatalog, fileURL: URL,
                          with image: UIImage, completion: @escaping (Result<Int, Error>) -> Void) {
         guard let cgImage = image.cgImage else {
             completion(.failure(StringError("无法读取所选图片")))
@@ -192,7 +192,7 @@ final class CatalogService {
             let result = Result { () -> Int in
                 var count = 0
                 try Self.mutateCopy(of: fileURL) { tmp in
-                    count = try catalog.replaceBaseIcon(of: rendition, image: cgImage, at: tmp)
+                    count = try catalog.replaceBaseIcon(of: rendition, iconName: iconName, image: cgImage, at: tmp)
                 }
                 return count
             }

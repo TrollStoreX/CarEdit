@@ -25,9 +25,25 @@ enum AppIconEditor {
             let libraryURL: URL
             let copiedFresh: Bool
             do {
-                if FileManager.default.fileExists(atPath: existing.path) {
+                // Only reuse the preferred-name file when it is recorded as
+                // this app's copy. A same-named file from another app (or a
+                // manual import) must not be hijacked and written back over
+                // this app's bundle.
+                let recorded = LibraryStore.shared.origin(forCarPath: car.url.path)
+                if let recorded,
+                   recorded.fileName == preferred,
+                   FileManager.default.fileExists(atPath: existing.path) {
                     libraryURL = existing
                     copiedFresh = false
+                } else if let recorded {
+                    let recordedURL = AppPaths.library.appendingPathComponent(recorded.fileName)
+                    if FileManager.default.fileExists(atPath: recordedURL.path) {
+                        libraryURL = recordedURL
+                        copiedFresh = false
+                    } else {
+                        libraryURL = try LibraryStore.copyCarFromApp(car.url, preferredName: preferred)
+                        copiedFresh = true
+                    }
                 } else {
                     libraryURL = try LibraryStore.copyCarFromApp(car.url, preferredName: preferred)
                     copiedFresh = true
@@ -43,13 +59,17 @@ enum AppIconEditor {
                     completion(.failure(StringError("无法在资料库里登记这份副本")))
                     return
                 }
-                if library.origin(for: doc) == nil {
-                    library.setOrigin(AppCarOrigin(
-                        appName: app.name, bundleID: app.bundleID,
-                        bundlePath: app.bundleURL.path, carPath: car.url.path,
-                        importedAt: Date(), lastWrittenAt: nil
-                    ), for: libraryURL)
-                }
+                // Always refresh the origin: after the target app updates,
+                // its container path changes and a stale origin would write
+                // back into the old (gone) bundle — "改了没反应".
+                let previous = library.origin(for: doc)
+                library.setOrigin(AppCarOrigin(
+                    appName: app.name, bundleID: app.bundleID,
+                    bundlePath: app.bundleURL.path, carPath: car.url.path,
+                    importedAt: previous?.importedAt ?? Date(),
+                    lastWrittenAt: previous?.carPath == car.url.path
+                        ? previous?.lastWrittenAt : nil
+                ), for: libraryURL)
 
                 CatalogService.shared.load(libraryURL) { loadResult in
                     switch loadResult {
@@ -72,12 +92,12 @@ enum AppIconEditor {
                         switch slot {
                         case .dark:
                             CatalogService.shared.addAppearanceVariantToAsset(
-                                of: targets.light, variant: .dark, in: catalog,
+                                of: targets.light, iconName: iconName, variant: .dark, in: catalog,
                                 fileURL: libraryURL, with: image, completion: done
                             )
                         case .light:
                             CatalogService.shared.replaceBaseIcon(
-                                of: targets.light, in: catalog,
+                                of: targets.light, iconName: iconName, in: catalog,
                                 fileURL: libraryURL, with: image, completion: done
                             )
                         }

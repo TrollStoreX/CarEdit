@@ -239,10 +239,19 @@ final class LibraryStore: ObservableObject {
     }
 
     func origin(forCarPath carPath: String) -> (fileName: String, origin: AppCarOrigin)? {
-        for (name, origin) in appOrigins where origin.carPath == carPath {
-            return (name, origin)
-        }
-        return nil
+        // Several library copies can point at the same app-bundle file
+        // (older versions copied on every tap). Dictionary order is
+        // arbitrary, so pick deterministically: the most recently
+        // imported copy is the working copy everywhere.
+        appOrigins
+            .filter { $0.value.carPath == carPath }
+            .max { lhs, rhs in
+                if lhs.value.importedAt != rhs.value.importedAt {
+                    return lhs.value.importedAt < rhs.value.importedAt
+                }
+                return lhs.key < rhs.key
+            }
+            .map { (fileName: $0.key, origin: $0.value) }
     }
 
     /// The library copy of an app-bundle `.car`, if one has been imported.

@@ -10,8 +10,10 @@ struct IconReplaceRequest: Identifiable {
 
 /// The "App 图标" quick-edit card at the top of an app page: shows the current
 /// 亮色 / 深色 home-screen icon straight from the bundle; tapping one opens
-/// the replace sheet. Edits land in the library copy; 「写回 App 包」 pushes
-/// the copy back with backup + ownership handling.
+/// the replace sheet. Applying a new icon modifies the installed app
+/// directly: the original `.car` is backed up automatically, then the
+/// edited copy is written back into the bundle in the same step.
+/// 「恢复原始 car」 restores that first backup at any time.
 @MainActor
 struct AppIconCard: View {
     let app: InstalledApp
@@ -58,6 +60,12 @@ struct AppIconCard: View {
         return AppBundleWriter.shared.backups(forCarPath: car.url.path)
     }
 
+    /// The `.car` as it was before the first modification.
+    private var originalBackup: AppBackupInfo? {
+        guard let car else { return nil }
+        return AppBundleWriter.shared.originalBackup(forCarPath: car.url.path)
+    }
+
     var body: some View {
         ZStack {
             content
@@ -88,18 +96,18 @@ struct AppIconCard: View {
             Button("写回 App 包") { writeBack() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("建议先杀掉 \(app.name) 的进程。写入会替换 App 包里的 \(car?.name ?? ".car") 并破坏它的资源签名；原文件会先备份，可用「还原原文件」恢复。写回后需要重启设备才能看到新图标。")
+            Text("建议先杀掉 \(app.name) 的进程。写入会替换 App 包里的 \(car?.name ?? ".car") 并破坏它的资源签名；原始 .car 已自动备份，可用「恢复原始 car」恢复。写回后需要重启设备才能看到新图标。")
         }
         .confirmationDialog(
-            "还原为备份的原文件？",
+            "恢复原始 car？",
             isPresented: $confirmRestore,
             titleVisibility: .visible
         ) {
-            Button("还原原文件", role: .destructive) { restoreLatest() }
+            Button("恢复原始 car", role: .destructive) { restoreOriginal() }
             Button("取消", role: .cancel) {}
         } message: {
-            if let latest = backups.first {
-                Text("会用备份 \(latest.fileName) 覆盖 App 包里现在的 \(car?.name ?? ".car")，资料库副本也会恢复为原样。")
+            if let original = originalBackup {
+                Text("会用首次修改前自动备份的原始 \(car?.name ?? ".car")（\(original.fileName)）覆盖 App 包里现在的版本，图标恢复原样，资料库副本也会同步恢复。重启设备后生效。")
             }
         }
         .onAppear { loadSnapshot() }
@@ -204,41 +212,46 @@ struct AppIconCard: View {
     @ViewBuilder
     private func footer(_ snapshot: AppIconSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if libraryCopy != nil {
-                if hasPendingChanges {
-                    Label("资料库副本有修改，尚未写回 App 包", systemImage: "exclamationmark.circle.fill")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(Theme.amber)
-                } else {
-                    Label("已写回 App 包，重启设备后显示新图标", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(Theme.mint)
-                }
+            if libraryCopy != nil, hasPendingChanges {
+                Label("修改尚未写进 App 包（上次直写可能失败），点「写回 App 包」重试", systemImage: "exclamationmark.circle.fill")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.amber)
+            } else if originalBackup != nil {
+                Label("原始 \(car?.name ?? ".car") 已自动备份，可随时恢复", systemImage: "checkmark.shield.fill")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.mint)
             }
 
             HStack(spacing: 10) {
-                if libraryCopy != nil {
+                if originalBackup != nil {
+                    Button {
+                        confirmRestore = true
+                    } label: {
+                        Label("恢复原始 car", systemImage: "arrow.uturn.backward")
+                    }
+                    .buttonStyle(SecondaryGlassButtonStyle())
+                    .disabled(isBusy)
+                }
+                if libraryCopy != nil, hasPendingChanges {
                     Button {
                         confirmWrite = true
                     } label: {
                         Label("写回 App 包", systemImage: "square.and.arrow.up.on.square")
                     }
                     .buttonStyle(SecondaryGlassButtonStyle())
-                    .disabled(isBusy || !hasPendingChanges)
-                    .opacity(hasPendingChanges ? 1 : 0.45)
-                }
-                if !backups.isEmpty {
-                    Button {
-                        confirmRestore = true
-                    } label: {
-                        Label("还原原文件", systemImage: "arrow.uturn.backward")
-                    }
-                    .buttonStyle(SecondaryGlassButtonStyle())
                     .disabled(isBusy)
                 }
             }
 
-            Text("点图标可替换，修改先存到资料库副本；「写回 App 包」会先备份原文件、再替换 App 包里的 \(car?.name ?? ".car")，会破坏 App 资源签名，个别 App 可能自检失败。")
+            if !snapshot.looseIconFiles.isEmpty {
+                Label("这个 App 包根目录还有散装图标 PNG（\(snapshot.looseIconFiles.prefix(3).joined(separator: "、"))\(snapshot.looseIconFiles.count > 3 ? " 等 \(snapshot.looseIconFiles.count) 个" : "")）。如果系统优先用它们，只改 .car 图标可能不变，写回后重启仍没变就把这个情况告诉我。",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text("点图标选图后直接修改 App 包内的 \(car?.name ?? ".car")：修改前自动备份原始 car，改完可用「恢复原始 car」还原。直接修改会破坏 App 资源签名，个别 App 可能自检失败；建议先杀掉目标 App，改完重启设备看新图标。")
                 .font(.system(size: 10.5, design: .rounded))
                 .foregroundStyle(Theme.textTertiary)
                 .lineSpacing(1.5)
@@ -283,16 +296,44 @@ struct AppIconCard: View {
         }
     }
 
+    /// Direct modification: edit the working copy, then immediately
+    /// write it into the installed app's bundle. The writer backs up
+    /// the bundle's current `.car` before overwriting it, so the
+    /// original is always recoverable via 「恢复原始 car」.
     private func apply(slot: AppIconSlot, image: UIImage) {
         guard let car, let snapshot else { return }
         isBusy = true
-        busyText = slot == .dark ? "正在写入深色图标…" : "正在写入亮色图标…"
+        busyText = slot == .dark ? "正在生成深色图标…" : "正在生成亮色图标…"
         AppIconEditor.apply(app: app, car: car, iconName: snapshot.iconName,
                             slot: slot, image: image) { result in
             Task { @MainActor in
-                isBusy = false
                 switch result {
                 case .success(let applied):
+                    self.busyText = "正在备份原始 car 并直接修改 \(self.app.name)…\n请保持 CarEdit 在前台"
+                    self.writeBackDirectly(applied: applied, image: image)
+                case .failure(let error):
+                    self.isBusy = false
+                    self.alertTitle = "修改失败"
+                    self.alertMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func writeBackDirectly(applied: AppIconEditor.ApplyResult, image: UIImage) {
+        guard let origin else {
+            isBusy = false
+            alertTitle = "修改未写进 App 包"
+            alertMessage = "图标已改到资料库副本，但找不到这个 App 的写回路径。请重新进入这个 App 页面再试。"
+            return
+        }
+        let doc = applied.document
+        AppBundleWriter.shared.writeBack(libraryFile: doc.url, origin: origin) { result in
+            Task { @MainActor in
+                self.isBusy = false
+                switch result {
+                case .success(let write):
+                    self.library.markWrittenBack(doc.url)
                     if var snap = self.snapshot {
                         if applied.slot == .light {
                             snap.light.image = image
@@ -303,12 +344,12 @@ struct AppIconCard: View {
                         }
                         self.snapshot = snap
                     }
-                    toast = applied.slot == .dark
-                        ? "已写入深色图标（\(applied.written) 个尺寸）"
-                        : "已替换亮色图标（\(applied.written) 个尺寸）"
+                    let original = self.originalBackup ?? write.backup
+                    self.alertTitle = "已直接修改 \(self.app.name) 的图标"
+                    self.alertMessage = "\(applied.slot == .dark ? "深色" : "亮色")图标已写入 \(applied.written) 个尺寸，并已写进 App 包（读回校验通过）。\n\n原始 car 已自动备份：\(original.fileName)\n随时可点「恢复原始 car」还原。\n\n重启设备后才能看到新图标。"
                 case .failure(let error):
-                    alertTitle = "替换失败"
-                    alertMessage = error.localizedDescription
+                    self.alertTitle = "直接修改失败"
+                    self.alertMessage = "图标已改到资料库副本，但写进 App 包失败：\(error.localizedDescription)\n\n原始 car 未被改动。可点卡片里的「写回 App 包」重试。"
                 }
             }
         }
@@ -325,7 +366,7 @@ struct AppIconCard: View {
                 case .success(let write):
                     library.markWrittenBack(doc.url)
                     alertTitle = "已写回"
-                    alertMessage = "已写入 \(app.name) 的 \(car?.name ?? ".car")。\n原文件已备份：\(write.backup.fileName)\n\n重启设备后才能看到新图标。"
+                    alertMessage = "已写入 \(app.name) 的 \(car?.name ?? ".car")。\n原始 car 备份：\((originalBackup ?? write.backup).fileName)，可点「恢复原始 car」还原。\n\n重启设备后才能看到新图标。"
                 case .failure(let error):
                     alertTitle = "写回失败"
                     alertMessage = error.localizedDescription
@@ -334,25 +375,28 @@ struct AppIconCard: View {
         }
     }
 
-    private func restoreLatest() {
-        guard let backup = backups.first, let doc = libraryCopy else { return }
+    private func restoreOriginal() {
+        guard let backup = originalBackup else { return }
+        let doc = libraryCopy
         isBusy = true
-        busyText = "正在还原原文件…"
+        busyText = "正在恢复原始 car…"
         AppBundleWriter.shared.restore(backup: backup) { result in
             Task { @MainActor in
                 isBusy = false
                 switch result {
                 case .success:
                     // Keep the library copy in step with what the app bundle holds now.
-                    try? FileManager.default.removeItem(at: doc.url)
-                    try? FileManager.default.copyItem(at: backup.fileURL, to: doc.url)
-                    library.registerImportedFile(at: doc.url)
-                    library.markWrittenBack(doc.url)
+                    if let doc {
+                        try? FileManager.default.removeItem(at: doc.url)
+                        try? FileManager.default.copyItem(at: backup.fileURL, to: doc.url)
+                        library.registerImportedFile(at: doc.url)
+                        library.markWrittenBack(doc.url)
+                    }
                     self.snapshot = nil
                     loadSnapshot()
-                    toast = "已还原 App 包原文件，资料库副本也恢复原样（重启后生效）"
+                    toast = "已恢复原始 car，图标还原原样（重启后生效）"
                 case .failure(let error):
-                    alertTitle = "还原失败"
+                    alertTitle = "恢复失败"
                     alertMessage = error.localizedDescription
                 }
             }
@@ -501,9 +545,9 @@ struct IconReplaceSheet: View {
 
     private var explanation: String {
         if slot == .dark {
-            return "深色图标会写成这个图标的 UIAppearanceDark 变体（所有尺寸）。系统切到深色外观时自动使用它；原 .car 里没有深色图标时也能新加。"
+            return "点「应用」后直接修改已安装 App：深色图标写成 UIAppearanceDark 变体（所有尺寸），修改前自动备份原始 car，可随时恢复。建议先杀掉目标 App。"
         }
-        return "亮色（默认）图标会替换这个图标的全部基础尺寸（iPhone / iPad 的 1024 等）。深色图标不受影响。"
+        return "点「应用」后直接修改已安装 App：替换亮色图标的全部基础尺寸，修改前自动备份原始 car，可随时恢复。深色图标不受影响，建议先杀掉目标 App。"
     }
 
     private func loadPicked(_ item: PhotosPickerItem) {

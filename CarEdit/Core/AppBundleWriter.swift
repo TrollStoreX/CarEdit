@@ -79,6 +79,14 @@ final class AppBundleWriter {
         allBackups().filter { $0.carPath == carPath }
     }
 
+    /// The original `.car`: the earliest backup taken for this path,
+    /// i.e. the file as it was before CarEdit first modified it. Later
+    /// backups capture intermediate (already modified) states, so the
+    /// restore button must use this one, not the newest.
+    func originalBackup(forCarPath carPath: String) -> AppBackupInfo? {
+        backups(forCarPath: carPath).last
+    }
+
     /// Every backup in `Documents/CarEdit Backups`, newest first.
     func allBackups() -> [AppBackupInfo] {
         let fm = FileManager.default
@@ -118,7 +126,10 @@ final class AppBundleWriter {
         // 2. Backup the original file before anything is touched.
         let baseName = (destinationPath as NSString).lastPathComponent
             .replacingOccurrences(of: "/", with: "-")
-        let backupName = "\(Self.stamp())-\(baseName)"
+        // Millisecond stamp + random suffix: two write-backs in the same
+        // second (or two apps with an "Assets.car") must not collide and
+        // fail the backup copy.
+        let backupName = "\(Self.stamp())-\(UUID().uuidString.prefix(6))-\(baseName)"
         let backupURL = AppPaths.backups.appendingPathComponent(backupName)
         do {
             try fm.copyItem(at: URL(fileURLWithPath: destinationPath), to: backupURL)
@@ -143,6 +154,12 @@ final class AppBundleWriter {
         guard ownership != -1 else {
             throw WriteFailure(message: "无法取得文件所有权：\(TerminusController.ownershipError)")
         }
+        // "0 changed" is not success unless the file is already ours;
+        // otherwise the overwrite below fails with a bare errno.
+        var afterTake = stat()
+        if lstat(destinationPath, &afterTake) == 0, afterTake.st_uid != getuid() {
+            throw WriteFailure(message: "文件所有权没有真正转移（仍属于 uid \(afterTake.st_uid)）：\(TerminusController.ownershipError)")
+        }
 
         // 5. Overwrite in place: same inode, no directory write permission needed.
         let data: Data
@@ -154,6 +171,15 @@ final class AppBundleWriter {
         }
         do {
             try Self.overwrite(path: destinationPath, data: data)
+            // Read back and compare: a write that silently did not land
+            // must be reported, not celebrated as "已写回".
+            let written = try Data(contentsOf: URL(fileURLWithPath: destinationPath))
+            guard written == data else {
+                throw WriteFailure(message: "写回后校验不一致（写入 \(data.count) 字节，读回 \(written.count) 字节），App 包里的文件可能没有真正被替换")
+            }
+        } catch let failure as WriteFailure {
+            _ = waitForOwnership(paths: [destinationPath], owner: originalOwner, group: originalGroup)
+            throw failure
         } catch {
             _ = waitForOwnership(paths: [destinationPath], owner: originalOwner, group: originalGroup)
             throw WriteFailure(message: "写入失败：\(error.localizedDescription)")
@@ -236,7 +262,7 @@ final class AppBundleWriter {
     private static func stamp() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
         return formatter.string(from: Date())
     }
 }

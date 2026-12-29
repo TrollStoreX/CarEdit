@@ -24,6 +24,10 @@ struct AppIconSnapshot {
     var carRelativePath: String
     var light: Slot
     var dark: Slot
+    /// Loose icon PNGs in the bundle root (CFBundleIconFiles). Some apps
+    /// ship these next to Assets.car; if the system prefers them, editing
+    /// only the .car will not change the home-screen icon.
+    var looseIconFiles: [String] = []
 }
 
 /// Finds the home-screen icon (light + dark) of an installed app inside its
@@ -61,7 +65,13 @@ enum AppIconInspector {
         let pixelIcons = icons.filter { $0.part == 220 }
         let pool = pixelIcons.isEmpty ? icons : pixelIcons
 
-        var candidates = pool.filter { $0.assetName == iconName }
+        // Sizes may be stored as "AppIcon60x60" etc. under a CFBundleIconName
+        // of "AppIcon"; match the whole family, not just the exact name.
+        var candidates = pool.filter {
+            $0.assetName == iconName
+                || AssetCatalog.hasFamilyPrefix($0.assetName, base: iconName)
+                || AssetCatalog.hasFamilyPrefix($0.name, base: iconName)
+        }
         if candidates.isEmpty {
             candidates = pool.filter { $0.assetName.localizedCaseInsensitiveContains("AppIcon") }
         }
@@ -87,7 +97,8 @@ enum AppIconInspector {
         for car in app.cars {
             let readURL = libraryURLForCar?(car.url.path) ?? car.url
             guard let catalog = try? AssetCatalog(fileURL: readURL) else { continue }
-            if let snapshot = snapshot(in: catalog, car: car, iconName: name) {
+            if var snapshot = snapshot(in: catalog, car: car, iconName: name) {
+                snapshot.looseIconFiles = looseIconFiles(inBundle: app.bundleURL, iconName: name)
                 return snapshot
             }
         }
@@ -118,6 +129,32 @@ enum AppIconInspector {
         list.max { lhs, rhs in
             lhs.pixelSize.width * lhs.pixelSize.height < rhs.pixelSize.width * rhs.pixelSize.height
         }
+    }
+
+
+    /// Icon PNGs sitting loose in the bundle root, e.g. "AppIcon60x60@3x.png".
+    static func looseIconFiles(inBundle bundleURL: URL, iconName: String) -> [String] {
+        let fm = FileManager.default
+        var names = Set<String>()
+        let plistURL = bundleURL.appendingPathComponent("Info.plist")
+        if let info = NSDictionary(contentsOf: plistURL) as? [String: Any],
+           let icons = info["CFBundleIcons"] as? [String: Any],
+           let primary = icons["CFBundlePrimaryIcon"] as? [String: Any],
+           let files = primary["CFBundleIconFiles"] as? [String] {
+            for file in files {
+                for candidate in [file, file + ".png"] {
+                    if fm.fileExists(atPath: bundleURL.appendingPathComponent(candidate).path) {
+                        names.insert(candidate)
+                    }
+                }
+            }
+        }
+        let contents = (try? fm.contentsOfDirectory(atPath: bundleURL.path)) ?? []
+        for name in contents
+        where name.hasPrefix(iconName) && name.lowercased().hasSuffix(".png") {
+            names.insert(name)
+        }
+        return names.sorted()
     }
 
     static func preview(_ rendition: Rendition, maxPixel: CGFloat = 240) -> UIImage? {
