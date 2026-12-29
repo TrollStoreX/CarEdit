@@ -24,8 +24,13 @@ enum AppPaths {
         documents.appendingPathComponent("CarEdit Logs", isDirectory: true)
     }
 
+    /// Copies of original app-bundle .car files taken before writing back.
+    static var backups: URL {
+        documents.appendingPathComponent("CarEdit Backups", isDirectory: true)
+    }
+
     static func createDirectoriesIfNeeded() {
-        for url in [library, exports, inbox, logs] {
+        for url in [library, exports, inbox, logs, backups] {
             try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         }
     }

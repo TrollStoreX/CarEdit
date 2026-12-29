@@ -533,6 +533,40 @@ public extension AssetCatalog {
         }
     }
 
+    /// Replaces every base (non-appearance) pixel rendition of `rendition`'s icon
+    /// asset — same asset name, type icon, part 220, no dark / tinted override —
+    /// with `newImage`, writing the catalog once. Returns how many renditions
+    /// were rewritten. Used for the home-screen "亮色" icon, which iOS renders
+    /// from the 1024 store entries.
+    @discardableResult
+    func replaceBaseIcon(of rendition: Rendition, image newImage: CGImage,
+                         at destinationURL: URL) throws -> Int {
+        let registry = registeredAppearances
+        let darkID = Int(registry["UIAppearanceDark"] ?? 1)
+        let tintedID = registry["ISAppearanceTintable"].map { Int($0) } ?? -1
+        var targets = allRenditions.filter {
+            $0.assetName == rendition.assetName && $0.type == .icon && $0.part == 220
+                && $0.appearanceID != darkID && $0.appearanceID != tintedID
+        }
+        if targets.isEmpty { targets = [rendition] }
+        let keyStore = try mutableStorage(for: destinationURL)
+        let themeStore = cuiCatalog.themeStore
+        for target in targets {
+            guard let originalKey = target.renditionKeyList() else {
+                throw AssetCatalogError.itemNotFoundInStorage
+            }
+            let optionalKeyData: Data? = themeStore.convertRenditionKey(toKeyData: originalKey)
+            guard let keyData = optionalKeyData else {
+                throw AssetCatalogError.itemNotFoundInStorage
+            }
+            try Self.writeImageRendition(target, image: newImage, carKey: keyData, themeStore: themeStore, into: keyStore)
+        }
+        guard keyStore.writeToDisk(compact: true) else {
+            throw AssetCatalogError.unableToWriteCatalog(destinationURL)
+        }
+        return targets.count
+    }
+
     /// Removes a rendition, writing back to `destinationURL`.
     func remove(_ rendition: Rendition, at destinationURL: URL) throws {
         let keyStore = try mutableStorage(for: destinationURL)

@@ -84,6 +84,19 @@ enum InstalledAppsScanner {
         return result
     }
 
+    /// Library file name for a `.car` copied out of an app: "微信-Assets.car",
+    /// or "微信-Share.appex-Assets.car" for nested bundles.
+    static func libraryFileName(for app: InstalledApp, car: AppCarFile) -> String {
+        var parts: [String] = [app.name]
+        if !car.isTopLevel, let folder = car.location.split(separator: "/").last {
+            parts.append(String(folder))
+        }
+        parts.append(car.name)
+        return parts.joined(separator: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .replacingOccurrences(of: "\\", with: "-")
+    }
+
     /// Re-lists the `.car` files of one app (after the engine is ready).
     static func cars(in bundleURL: URL) -> [AppCarFile] {
         let fm = FileManager.default

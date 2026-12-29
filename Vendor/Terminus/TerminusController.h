@@ -39,6 +39,34 @@ NS_ASSUME_NONNULL_BEGIN
 /// Can take a minute or more on the first run (kernelcache download).
 - (void)prepareWithCompletion:(void (^)(BOOL success, NSString *message))completion;
 
+#pragma mark - App bundle writes
+
+/// Opens (YES) or closes (NO) the app-bundle write window. While it is open
+/// no app can be launched, so keep it open only around the actual write.
+/// Completion on the main queue: YES when the window is in the requested state.
+- (void)setBundleWindow:(BOOL)open completion:(void (^)(BOOL ok))completion;
+
+/// Closes a window an earlier run of this boot left open. Completion: YES when
+/// no window is open any more.
+- (void)closeBundleWindowWithCompletion:(void (^)(BOOL ok))completion;
+
+/// YES when the state file says a window from an earlier run may still be open.
+@property (class, nonatomic, readonly) BOOL hasLeftoverBundleWindow;
+
+/// Makes the current user the owner of each path. Completion: how many paths
+/// changed, -1 when the kernel session failed.
+- (void)takeOwnership:(NSArray<NSString *> *)paths completion:(void (^)(int changed))completion;
+
+/// Sets owner / group back. `group` < 0 keeps the current group.
+/// Completion: how many paths changed, -1 when the kernel session failed.
+- (void)setOwner:(NSArray<NSString *> *)paths
+           owner:(uid_t)owner
+           group:(gid_t)group
+      completion:(void (^)(int changed))completion;
+
+/// Why the last ownership / window change failed ("" when none).
+@property (class, nonatomic, readonly) NSString *ownershipError;
+
 @end
 
 NS_ASSUME_NONNULL_END

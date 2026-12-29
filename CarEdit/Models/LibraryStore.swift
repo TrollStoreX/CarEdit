@@ -1,6 +1,18 @@
 import Foundation
 import UIKit
 
+/// Where a library `.car` came from when it was copied out of an installed app.
+/// Keyed in `LibraryStore.appOrigins` by the library file name.
+struct AppCarOrigin: Codable, Hashable {
+    var appName: String
+    var bundleID: String
+    var bundlePath: String
+    /// Absolute path of the original `.car` inside the app bundle.
+    var carPath: String
+    var importedAt: Date
+    var lastWrittenAt: Date?
+}
+
 /// Library of imported `.car` files, kept inside the app container.
 ///
 /// Deliberately not `@MainActor`: the document picker / app delegate touch it from
@@ -14,12 +26,18 @@ final class LibraryStore: ObservableObject {
     @Published var lastError: String?
     @Published var inboxNotice: String?
     @Published private(set) var lastOpenURLDescription: String
+    /// App-bundle origin of library files that were copied from an installed app.
+    @Published private(set) var appOrigins: [String: AppCarOrigin] = [:]
 
     private static let lastOpenURLKey = "CarEditLastOpenURL"
+    private static let originsFileName = "CarEdit App Origins.json"
+
+    private var originsURL: URL { AppPaths.documents.appendingPathComponent(Self.originsFileName) }
 
     init() {
         lastOpenURLDescription = UserDefaults.standard.string(forKey: Self.lastOpenURLKey) ?? "尚未收到"
         AppPaths.createDirectoriesIfNeeded()
+        loadOrigins()
         importPendingFilesIfNeeded()
         refresh()
     }
@@ -214,11 +232,60 @@ final class LibraryStore: ObservableObject {
         return CarDocument.make(url: url)
     }
 
+    // MARK: App origins
+
+    func origin(for document: CarDocument) -> AppCarOrigin? {
+        appOrigins[document.url.lastPathComponent]
+    }
+
+    func origin(forCarPath carPath: String) -> (fileName: String, origin: AppCarOrigin)? {
+        for (name, origin) in appOrigins where origin.carPath == carPath {
+            return (name, origin)
+        }
+        return nil
+    }
+
+    /// The library copy of an app-bundle `.car`, if one has been imported.
+    func document(forCarPath carPath: String) -> CarDocument? {
+        guard let match = origin(forCarPath: carPath) else { return nil }
+        let url = AppPaths.library.appendingPathComponent(match.fileName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return CarDocument.make(url: url)
+    }
+
+    func setOrigin(_ origin: AppCarOrigin, for documentURL: URL) {
+        appOrigins[documentURL.lastPathComponent] = origin
+        saveOrigins()
+    }
+
+    /// Records that the library copy was written back to the app bundle.
+    func markWrittenBack(_ documentURL: URL) {
+        let name = documentURL.lastPathComponent
+        guard var origin = appOrigins[name] else { return }
+        origin.lastWrittenAt = Date()
+        appOrigins[name] = origin
+        saveOrigins()
+    }
+
+    private func loadOrigins() {
+        guard let data = try? Data(contentsOf: originsURL),
+              let decoded = try? JSONDecoder().decode([String: AppCarOrigin].self, from: data) else { return }
+        appOrigins = decoded
+    }
+
+    private func saveOrigins() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(appOrigins) else { return }
+        try? data.write(to: originsURL, options: .atomic)
+    }
+
     // MARK: Mutations
 
     func delete(_ doc: CarDocument) {
         do {
             try FileManager.default.removeItem(at: doc.url)
+            if appOrigins.removeValue(forKey: doc.url.lastPathComponent) != nil { saveOrigins() }
             thumbnails[doc.id] = nil
             refresh()
         } catch {
@@ -237,6 +304,10 @@ final class LibraryStore: ObservableObject {
         }
         do {
             try FileManager.default.moveItem(at: doc.url, to: destination)
+            if let origin = appOrigins.removeValue(forKey: doc.url.lastPathComponent) {
+                appOrigins[destination.lastPathComponent] = origin
+                saveOrigins()
+            }
             thumbnails[doc.id] = nil
             refresh()
         } catch {

@@ -6,6 +6,8 @@ iOS 上的 `.car` 资源目录编辑器 —— 从 [Santander](https://github.co
 
 - 导入 / 导出 `.car` 文件（文件 App、AirDrop、Open in）
 - **已安装 App**：在 iOS 27.0–27.2.1 上开启沙盒访问后，直接列出 `/var/containers/Bundle/Application` 里的 App，浏览并把微信等 App 包内的 `.car` 复制到资料库打开
+- **App 图标快捷替换**：点进 App 直接看到当前亮色 / 深色主屏幕图标，点一下即可选图或自动生成深色版
+- **写回 App 包**：先备份原 `.car` → 开写入窗口 → 改所有权 → 就地覆写 → 还原所有者，支持一键还原
 - 按类型分组浏览全部资源：图片、图标、图片集、颜色、PDF、SVG、原始数据
 - 网格 / 列表两种布局，支持搜索与按类型筛选
 - 大图预览与完整元数据（像素尺寸、缩放、idiom、外观、色域、元素 / 部件、数据大小）
@@ -32,9 +34,10 @@ iOS 上的 `.car` 资源目录编辑器 —— 从 [Santander](https://github.co
 行为：
 
 1. 进入「已安装 App 页」点「开启访问」时才运行引擎；首次需要联网下载对应系统的 kernelcache（约 1–3 分钟）。
-2. 开启后浏览 App 列表及其中的 `.car`；点按会**复制到 CarEdit 资料库**再用现有编辑器打开。
-3. **当前版本只读**：不会写回 App 包内的原文件（`terminus_bundle_window` / `terminus_take_ownership` 已移植但未启用）。
-4. 引擎每次运行的状态与日志会写入 `Documents/CarEdit Logs/`，页面里可查看、复制、导出（也出现在「文件」App 的 CarEdit 目录）。
+2. 开启后浏览 App 列表；App 页面顶部「App 图标」卡片直接显示亮色 / 深色图标，点图标即可替换（写入的是资料库副本）。
+3. 点「写回 App 包」才会改 App 包里的原文件：`terminus_bundle_window` 开写入窗口 → `terminus_take_ownership` 改所有权 → 就地覆写 → `terminus_set_owner` 还原 → 关窗口；原文件先备份到 `Documents/CarEdit Backups/`，可「还原原文件」。
+4. 写回会破坏 App 的资源签名封印，修改前建议先杀掉目标 App；图标缓存不处理，**重启设备后**才显示新图标。
+5. 引擎每次运行的状态与日志会写入 `Documents/CarEdit Logs/`，页面里可查看、复制、导出（也出现在「文件」App 的 CarEdit 目录）。
 
 注意：内核引擎本身有风险，失败时可查看导出的日志；仅支持上述系统版本，其它系统上「已安装 App」页只显示不支持说明。
 

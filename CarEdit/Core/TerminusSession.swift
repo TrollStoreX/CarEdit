@@ -52,6 +52,19 @@ final class TerminusSession: ObservableObject {
                 guard adopted, let self else { return }
                 self.statusText = TerminusController.recordedStatus
                 self.state = .ready
+                self.repairLeftoverWindowIfNeeded()
+            }
+        }
+    }
+
+    /// A write-back killed in the middle can leave the Terminus bundle window
+    /// open (no app can launch until it is closed). Repair it as soon as the
+    /// tokens are usable again.
+    private func repairLeftoverWindowIfNeeded() {
+        guard TerminusController.hasLeftoverBundleWindow else { return }
+        TerminusController.shared.closeBundleWindow { [weak self] ok in
+            Task { @MainActor in
+                if ok { self?.statusText = TerminusController.recordedStatus }
             }
         }
     }
@@ -78,6 +91,7 @@ final class TerminusSession: ObservableObject {
                 self.statusText = TerminusController.recordedStatus
                 if ok {
                     self.state = .ready
+                    self.repairLeftoverWindowIfNeeded()
                     self.writeReport(to: url, outcome: "成功", message: message)
                 } else {
                     self.failureMessage = message

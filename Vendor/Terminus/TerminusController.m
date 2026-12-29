@@ -82,6 +82,49 @@ static NSString *TerminusSysctlString(const char *name) {
     });
 }
 
+- (void)setBundleWindow:(BOOL)open completion:(void (^)(BOOL))completion {
+    dispatch_async(_queue, ^{
+        int result = terminus_bundle_window(open ? 1 : 0);
+        BOOL ok = (result == 1) || (!open && !terminus_bundle_window_is_open());
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(ok ? YES : NO); });
+    });
+}
+
+- (void)closeBundleWindowWithCompletion:(void (^)(BOOL))completion {
+    dispatch_async(_queue, ^{
+        (void)terminus_bundle_window(0);
+        BOOL closed = terminus_bundle_window_is_open() ? NO : YES;
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(closed); });
+    });
+}
+
++ (BOOL)hasLeftoverBundleWindow {
+    NSURL *documents = [NSFileManager.defaultManager
+        URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    return [NSFileManager.defaultManager fileExistsAtPath:
+        [documents URLByAppendingPathComponent:@".terminus_bundle_window"].path];
+}
+
+- (void)takeOwnership:(NSArray<NSString *> *)paths completion:(void (^)(int))completion {
+    dispatch_async(_queue, ^{
+        int changed = terminus_take_ownership(paths);
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(changed); });
+    });
+}
+
+- (void)setOwner:(NSArray<NSString *> *)paths owner:(uid_t)owner group:(gid_t)group
+      completion:(void (^)(int))completion {
+    dispatch_async(_queue, ^{
+        int changed = terminus_set_owner(paths, owner, group);
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(changed); });
+    });
+}
+
++ (NSString *)ownershipError {
+    const char *error = terminus_ownership_error();
+    return error ? @(error) : @"";
+}
+
 - (void)prepareWithCompletion:(void (^)(BOOL, NSString *))completion {
     dispatch_async(_queue, ^{
         BOOL ok = NO;

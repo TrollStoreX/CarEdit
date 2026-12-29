@@ -26,6 +26,7 @@ struct AppCarsView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     headerCard
+                    AppIconCard(app: app, library: library)
                     readOnlyBanner
                     if let errorText {
                         errorBanner(errorText)
@@ -113,7 +114,7 @@ struct AppCarsView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.accent)
                 .padding(.top, 1)
-            Text("点按 .car 会先复制到 CarEdit 资料库再打开。只读验证版不会改动 App 包内的原文件；在资料库里的修改只保存在副本上。")
+            Text("点按 .car 会先复制到 CarEdit 资料库再打开；对副本的修改不会自动写回 App 包，需要在图标卡片里点「写回 App 包」。")
                 .font(.system(size: 11.5, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(1.5)
@@ -304,6 +305,11 @@ struct AppCarsView: View {
                         errorText = "已复制到资料库，但无法登记这个文件：\(destination.lastPathComponent)"
                         return
                     }
+                    library.setOrigin(AppCarOrigin(
+                        appName: app.name, bundleID: app.bundleID,
+                        bundlePath: app.bundleURL.path, carPath: car.url.path,
+                        importedAt: Date(), lastWrittenAt: nil
+                    ), for: document.url)
                     importedIDs.insert(car.id)
                     path.append(document)
                 }
@@ -318,13 +324,6 @@ struct AppCarsView: View {
 
     /// "微信-Assets.car", or "微信-Share.appex-Assets.car" for nested bundles.
     static func importName(app: InstalledApp, car: AppCarFile) -> String {
-        var parts: [String] = [app.name]
-        if !car.isTopLevel, let folder = car.location.split(separator: "/").last {
-            parts.append(String(folder))
-        }
-        parts.append(car.name)
-        return parts.joined(separator: "-")
-            .replacingOccurrences(of: ":", with: "-")
-            .replacingOccurrences(of: "\\", with: "-")
+        InstalledAppsScanner.libraryFileName(for: app, car: car)
     }
 }

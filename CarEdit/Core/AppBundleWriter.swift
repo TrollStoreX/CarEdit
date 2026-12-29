@@ -1,0 +1,242 @@
+import Foundation
+
+/// Metadata stored next to each backup in `Documents/CarEdit Backups`.
+struct AppBackupInfo: Codable, Hashable, Identifiable {
+    var fileName: String
+    var carPath: String
+    var appName: String
+    var bundleID: String
+    var createdAt: Date
+    var originalOwner: UInt32
+    var originalGroup: UInt32
+    var originalMode: UInt16
+
+    var id: String { fileName }
+    var fileURL: URL { AppPaths.backups.appendingPathComponent(fileName) }
+
+    var metadataURL: URL {
+        AppPaths.backups.appendingPathComponent((fileName as NSString).deletingPathExtension + ".json")
+    }
+}
+
+/// Writes a library `.car` back over the file inside an installed app bundle.
+///
+/// The Terminus engine only allows bundle writes while its "bundle window" is
+/// open, and the file has to belong to the current user for Unix permissions
+/// to allow the write. Order used here:
+///
+///   backup → open window → take ownership → overwrite in place → restore
+///   owner → close window
+///
+/// Every step is undone if the next one fails, and the backup taken first can
+/// be restored at any time (also after a restart).
+final class AppBundleWriter {
+    static let shared = AppBundleWriter()
+
+    struct WriteResult {
+        let backup: AppBackupInfo
+        let ownershipChanges: Int
+    }
+
+    private struct WriteFailure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    private let queue = DispatchQueue(label: "com.trollstorex.caredit.bundle-writer", qos: .userInitiated)
+    /// A kernel session can take a while on its first run of a launch.
+    private let engineTimeout: TimeInterval = 300
+
+    private init() {}
+
+    // MARK: Public
+
+    /// Writes `libraryFile` over the app-bundle file recorded in `origin`.
+    func writeBack(libraryFile: URL, origin: AppCarOrigin,
+                   completion: @escaping (Result<WriteResult, Error>) -> Void) {
+        queue.async {
+            let result = Result {
+                try self.performWrite(source: libraryFile, destinationPath: origin.carPath,
+                                      appName: origin.appName, bundleID: origin.bundleID)
+            }
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
+    /// Writes a backup back over the app-bundle file it was taken from.
+    func restore(backup: AppBackupInfo, completion: @escaping (Result<WriteResult, Error>) -> Void) {
+        queue.async {
+            let result = Result {
+                try self.performWrite(source: backup.fileURL, destinationPath: backup.carPath,
+                                      appName: backup.appName, bundleID: backup.bundleID)
+            }
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
+    /// Backups recorded for one app-bundle car path, newest first.
+    func backups(forCarPath carPath: String) -> [AppBackupInfo] {
+        allBackups().filter { $0.carPath == carPath }
+    }
+
+    /// Every backup in `Documents/CarEdit Backups`, newest first.
+    func allBackups() -> [AppBackupInfo] {
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: AppPaths.backups, includingPropertiesForKeys: nil)) ?? []
+        var result: [AppBackupInfo] = []
+        for url in files where url.pathExtension.lowercased() == "json" {
+            guard let data = try? Data(contentsOf: url),
+                  let info = try? JSONDecoder().decode(AppBackupInfo.self, from: data),
+                  fm.fileExists(atPath: info.fileURL.path) else { continue }
+            result.append(info)
+        }
+        return result.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    // MARK: Write
+
+    private func performWrite(source: URL, destinationPath: String, appName: String,
+                              bundleID: String) throws -> WriteResult {
+        AppPaths.createDirectoriesIfNeeded()
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: source.path) else {
+            throw WriteFailure(message: "找不到要写入的文件：\(source.lastPathComponent)")
+        }
+        guard fm.fileExists(atPath: destinationPath) else {
+            throw WriteFailure(message: "App 包里的原文件不存在（App 可能已更新或卸载）")
+        }
+
+        // 1. Original ownership of the file inside the app bundle.
+        var st = stat()
+        guard lstat(destinationPath, &st) == 0 else {
+            throw WriteFailure(message: "无法读取原文件属性（errno \(errno)）")
+        }
+        let originalOwner = st.st_uid
+        let originalGroup = st.st_gid
+        let originalMode = st.st_mode
+
+        // 2. Backup the original file before anything is touched.
+        let baseName = (destinationPath as NSString).lastPathComponent
+            .replacingOccurrences(of: "/", with: "-")
+        let backupName = "\(Self.stamp())-\(baseName)"
+        let backupURL = AppPaths.backups.appendingPathComponent(backupName)
+        do {
+            try fm.copyItem(at: URL(fileURLWithPath: destinationPath), to: backupURL)
+        } catch {
+            throw WriteFailure(message: "备份原文件失败：\(error.localizedDescription)")
+        }
+        let info = AppBackupInfo(
+            fileName: backupName, carPath: destinationPath, appName: appName, bundleID: bundleID,
+            createdAt: Date(), originalOwner: originalOwner, originalGroup: originalGroup,
+            originalMode: originalMode
+        )
+        Self.writeMetadata(info)
+
+        // 3. Open the bundle write window. Closed again in the defer below.
+        guard waitForWindow(open: true) else {
+            throw WriteFailure(message: "无法打开 App 包写入窗口：\(TerminusController.ownershipError)")
+        }
+        defer { _ = waitForWindow(open: false) }
+
+        // 4. Make the file ours so Unix permissions let us write it.
+        let ownership = waitForOwnership(paths: [destinationPath], owner: nil, group: nil)
+        guard ownership != -1 else {
+            throw WriteFailure(message: "无法取得文件所有权：\(TerminusController.ownershipError)")
+        }
+
+        // 5. Overwrite in place: same inode, no directory write permission needed.
+        let data: Data
+        do {
+            data = try Data(contentsOf: source)
+        } catch {
+            _ = waitForOwnership(paths: [destinationPath], owner: originalOwner, group: originalGroup)
+            throw WriteFailure(message: "读取要写入的文件失败：\(error.localizedDescription)")
+        }
+        do {
+            try Self.overwrite(path: destinationPath, data: data)
+        } catch {
+            _ = waitForOwnership(paths: [destinationPath], owner: originalOwner, group: originalGroup)
+            throw WriteFailure(message: "写入失败：\(error.localizedDescription)")
+        }
+
+        // 6. Put the original owner back.
+        let restored = waitForOwnership(paths: [destinationPath], owner: originalOwner, group: originalGroup)
+        guard restored != -1 else {
+            throw WriteFailure(message: "已写入，但还原文件所有者失败：\(TerminusController.ownershipError)。可在列表里用备份还原")
+        }
+        return WriteResult(backup: info, ownershipChanges: ownership)
+    }
+
+    // MARK: Engine helpers (blocking, only called on `queue`)
+
+    private func waitForWindow(open: Bool) -> Bool {
+        let semaphore = DispatchSemaphore(value: 0)
+        var ok = false
+        TerminusController.shared.setBundleWindow(open) { result in
+            ok = result
+            semaphore.signal()
+        }
+        if semaphore.wait(timeout: .now() + engineTimeout) == .timedOut { return false }
+        return ok
+    }
+
+    /// `owner == nil` takes ownership for the current user; otherwise sets the
+    /// given owner / group back. Returns how many paths changed, -1 on failure.
+    private func waitForOwnership(paths: [String], owner: uid_t?, group: gid_t?) -> Int {
+        let semaphore = DispatchSemaphore(value: 0)
+        var changed = -2
+        if let owner {
+            TerminusController.shared.setOwner(paths, owner: owner, group: group ?? gid_t.max) { value in
+                changed = value
+                semaphore.signal()
+            }
+        } else {
+            TerminusController.shared.takeOwnership(paths) { value in
+                changed = value
+                semaphore.signal()
+            }
+        }
+        if semaphore.wait(timeout: .now() + engineTimeout) == .timedOut { return -1 }
+        return changed
+    }
+
+    // MARK: File helpers
+
+    private static func overwrite(path: String, data: Data) throws {
+        let fd = open(path, O_WRONLY | O_TRUNC)
+        guard fd >= 0 else {
+            throw WriteFailure(message: "打开文件失败（errno \(errno)）")
+        }
+        defer { close(fd) }
+        var written = 0
+        try data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            guard let base = raw.baseAddress else { return }
+            while written < data.count {
+                let n = write(fd, base.advanced(by: written), data.count - written)
+                if n <= 0 {
+                    if errno == EINTR { continue }
+                    throw WriteFailure(message: "写入失败（errno \(errno)）")
+                }
+                written += n
+            }
+        }
+        guard fsync(fd) == 0 else {
+            throw WriteFailure(message: "写入后同步失败（errno \(errno)）")
+        }
+    }
+
+    private static func writeMetadata(_ info: AppBackupInfo) {
+        let url = AppPaths.backups.appendingPathComponent(
+            (info.fileName as NSString).deletingPathExtension + ".json")
+        if let data = try? JSONEncoder().encode(info) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    private static func stamp() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter.string(from: Date())
+    }
+}
