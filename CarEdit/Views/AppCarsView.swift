@@ -33,7 +33,6 @@ struct AppCarsView: View {
                     if let errorText {
                         errorBanner(errorText)
                     }
-                    searchField
                     carList
                 }
                 .padding(.horizontal, 16)
@@ -88,8 +87,6 @@ struct AppCarsView: View {
             }
 
             HStack(spacing: 0) {
-                statItem(value: "\(cars.count)", title: "个 .car")
-                divider
                 statItem(value: Format.bytes(cars.reduce(0) { $0 + $1.size }), title: "总大小")
                 divider
                 statItem(value: app.version.isEmpty ? "—" : app.version, title: "版本")

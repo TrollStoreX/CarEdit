@@ -43,7 +43,7 @@ struct InstalledAppsView: View {
                 if session.isPrepared { cache.rescan() }
             }
         }
-        .navigationTitle("修改已安装应用图标")
+        .navigationTitle("修改应用图标")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {

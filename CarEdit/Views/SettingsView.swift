@@ -38,9 +38,6 @@ struct SettingsView: View {
                     VStack(spacing: 14) {
                         telegramCard
                         aboutCard
-                        diagnosticsCard
-                        receiverCard
-                        usageCard
                         licenseCard
                         Text("Made for sideloading · 不收集任何数据")
                             .font(.system(size: 11, design: .rounded))
@@ -258,6 +255,29 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(3)
 
+            VStack(spacing: 0) {
+                licenseLink("Santander / SantanderWrappers", "github.com/SerenaKit/SantanderWrappers",
+                            "https://github.com/SerenaKit/SantanderWrappers")
+                Divider().overlay(Theme.hairline)
+                licenseLink("FilzaJailed27 / Terminus", "github.com/34306/FilzaJailed27",
+                            "https://github.com/34306/FilzaJailed27")
+                Divider().overlay(Theme.hairline)
+                licenseLink("Facet", "github.com/huami1314/Facet",
+                            "https://github.com/huami1314/Facet")
+                Divider().overlay(Theme.hairline)
+                licenseLink("Ketamine", "github.com/Nouvborne/Ketamine",
+                            "https://github.com/Nouvborne/Ketamine")
+                Divider().overlay(Theme.hairline)
+                licenseLink("NeoSpring", "github.com/rooootdev/neospring",
+                            "https://github.com/rooootdev/neospring")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Theme.cardFill.opacity(0.7))
+            )
+
             HStack(spacing: 10) {
                 Button("Terminus 协议全文") { licenseSheet = .terminus }
                     .buttonStyle(SecondaryGlassButtonStyle())
@@ -272,6 +292,28 @@ struct SettingsView: View {
         .sheet(item: $licenseSheet) { sheet in
             LicenseTextView(title: sheet.title, resource: sheet.resource)
         }
+    }
+
+    private func licenseLink(_ title: String, _ subtitle: String, _ url: String) -> some View {
+        Link(destination: URL(string: url)!) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(subtitle)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: Creator

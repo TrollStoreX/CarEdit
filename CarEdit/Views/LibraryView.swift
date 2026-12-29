@@ -223,7 +223,6 @@ struct LibraryView: View {
                     workbenchPanel
 
                     if filteredDocuments.isEmpty {
-                        emptyState
                     } else {
                         VStack(spacing: 10) {
                             ForEach(filteredDocuments) { document in
@@ -232,7 +231,6 @@ struct LibraryView: View {
                         }
                     }
 
-                    howToCard
                 } else {
                     installedAppsEntry
 
@@ -572,6 +570,7 @@ struct LibraryView: View {
 
     // MARK: Toolbar
 
+    @ToolbarContentBuilder
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         if mode == .importPage {

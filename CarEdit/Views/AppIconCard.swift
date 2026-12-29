@@ -153,24 +153,9 @@ struct AppIconCard: View {
                     .foregroundStyle(Theme.textSecondary)
             } else if let snapshot {
                 verdictBanner(snapshot)
-                if snapshot.darkSource == .provided {
-                    HStack(spacing: 12) {
-                        iconTile(.light, snapshot: snapshot)
-                        iconTile(.dark, snapshot: snapshot)
-                    }
-                } else {
-                    // No explicit dark icon: no dark preview box at all.
-                    // Adding a custom dark icon stays available as a
-                    // plain button under the light tile.
+                HStack(spacing: 12) {
                     iconTile(.light, snapshot: snapshot)
-                    Button {
-                        request = IconReplaceRequest(slot: .dark, snapshot: snapshot)
-                    } label: {
-                        Label("添加深色图标", systemImage: "moon.stars")
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    }
-                    .buttonStyle(SecondaryGlassButtonStyle())
-                    .disabled(isBusy)
+                    iconTile(.dark, snapshot: snapshot)
                 }
                 footer(snapshot)
             } else {
