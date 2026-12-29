@@ -213,9 +213,24 @@ struct CatalogBrowserView: View {
     private var filteredSections: [CatalogSection] {
         sections.compactMap { section in
             guard selectedType == nil || section.type == selectedType else { return nil }
-            let items = section.items.filter { $0.matches(query) }
+            // AppIcon entries first in every section (front row), the
+            // rest alphabetical — the icon is what people open a .car for.
+            let items = section.items.filter { $0.matches(query) }.sorted { lhs, rhs in
+                let l = Self.isAppIcon(lhs), r = Self.isAppIcon(rhs)
+                if l != r { return l }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
             return items.isEmpty ? nil : CatalogSection(type: section.type, items: items)
         }
+        // Icon section ahead of images/colors/etc.
+        .sorted { lhs, rhs in
+            (lhs.type == .icon) && (rhs.type != .icon)
+        }
+    }
+
+    private static func isAppIcon(_ rendition: Rendition) -> Bool {
+        rendition.assetName.lowercased().hasPrefix("appicon")
+            || rendition.name.lowercased().hasPrefix("appicon")
     }
 
     // MARK: Filter bar

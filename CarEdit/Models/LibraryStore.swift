@@ -262,6 +262,39 @@ final class LibraryStore: ObservableObject {
         return CarDocument.make(url: url)
     }
 
+    /// Removes stale duplicate working copies of the same app-bundle
+    /// .car (older versions copied on every replacement), keeping one.
+    func pruneDuplicateCopies(forCarPath carPath: String, keeping fileName: String) {
+        var changed = false
+        for (name, origin) in appOrigins where origin.carPath == carPath && name != fileName {
+            try? FileManager.default.removeItem(
+                at: AppPaths.library.appendingPathComponent(name))
+            appOrigins.removeValue(forKey: name)
+            changed = true
+        }
+        if changed { saveOrigins(); refresh() }
+    }
+
+    /// Deletes every icon-editing working copy (files with a recorded
+    /// app origin). Manually imported .car files are kept.
+    @discardableResult
+    func clearWorkingCopies() -> (count: Int, bytes: Int64) {
+        var count = 0
+        var bytes: Int64 = 0
+        for (name, _) in appOrigins {
+            let url = AppPaths.library.appendingPathComponent(name)
+            if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber {
+                bytes += size.int64Value
+            }
+            if (try? FileManager.default.removeItem(at: url)) != nil { count += 1 }
+            thumbnails[name] = nil
+        }
+        appOrigins = [:]
+        saveOrigins()
+        refresh()
+        return (count, bytes)
+    }
+
     func setOrigin(_ origin: AppCarOrigin, for documentURL: URL) {
         appOrigins[documentURL.lastPathComponent] = origin
         saveOrigins()

@@ -68,7 +68,17 @@ final class CatalogService {
     private static func makeFileThumbnail(url: URL, maxPixel: CGFloat) -> UIImage? {
         guard let catalog = try? AssetCatalog(fileURL: url) else { return nil }
         let candidates = catalog.allRenditions.filter { $0.type == .icon || $0.type == .image }
-        let preferred = candidates.first(where: { $0.type == .icon }) ?? candidates.max(by: { $0.pixelSize.width < $1.pixelSize.width })
+        // Home preview prefers the AppIcon itself: largest light
+        // (appearance 0) part-220 AppIcon rendition, then any icon,
+        // then the largest image.
+        let appIcons = candidates.filter {
+            $0.type == .icon && $0.part == 220 && $0.appearanceID == 0
+                && $0.assetName.lowercased().hasPrefix("appicon")
+        }
+        let icons = candidates.filter { $0.type == .icon && $0.part == 220 }
+        let preferred = appIcons.max(by: { $0.pixelSize.width < $1.pixelSize.width })
+            ?? icons.max(by: { $0.pixelSize.width < $1.pixelSize.width })
+            ?? candidates.max(by: { $0.pixelSize.width < $1.pixelSize.width })
         guard let rendition = preferred, let image = rendition.image else { return nil }
         return downscaled(image, maxPixel: maxPixel)
     }

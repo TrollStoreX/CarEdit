@@ -546,7 +546,7 @@ public extension AssetCatalog {
     func replaceBaseIcon(of rendition: Rendition, iconName: String? = nil, image newImage: CGImage,
                          at destinationURL: URL) throws -> Int {
         let registry = registeredAppearances
-        let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 1 : -1)
+        let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 2 : -1)
         // Facet-aligned scope (verified on device by the user): every icon
         // rendition (themeElement 85 / part 220) that is not the dark
         // variant gets the new light image — tinted entries, alternate
@@ -830,8 +830,10 @@ public struct AppearanceVariant: Hashable {
         self.title = title
     }
 
-    /// 主屏幕「深色」：UIAppearanceDark，编号 1。
-    public static let dark = AppearanceVariant(id: 1, name: "UIAppearanceDark", title: "深色")
+    /// 主屏幕「深色」：UIAppearanceDark。外观编号约定 any=0、dark=2
+    /// （Facet 真机验证）；注册成 1 会与亮色外观槽位冲突，深色条目
+    /// 写进去系统也不读。
+    public static let dark = AppearanceVariant(id: 2, name: "UIAppearanceDark", title: "深色")
     /// 主屏幕「着色」：IconServices 的 ISAppearanceTintable（编号由资源目录自行分配）。
     public static let tinted = AppearanceVariant(id: 6, name: "ISAppearanceTintable", title: "着色")
 
@@ -884,15 +886,35 @@ public extension AssetCatalog {
         // Base renditions only: cloning an existing dark/tinted rendition
         // would write the variant key twice, last writer wins.
         let registry = registeredAppearances
-        let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 1 : -1)
+        let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 2 : -1)
         let tintedID = registry["ISAppearanceTintable"].map { Int($0) } ?? -1
-        var targets = allRenditions.filter {
-            Self.isIconFamily($0, of: rendition, iconName: iconName)
-                && $0.appearanceID != darkID && $0.appearanceID != tintedID
+        let variantID = variant.name == "UIAppearanceDark" ? darkID : tintedID
+        let allIcons = allRenditions.filter { $0.type == .icon && $0.part == 220 }
+        let existingVariant = allIcons.filter { $0.appearanceID == variantID && variantID >= 0 }
+        var targets: [Rendition]
+        if !existingVariant.isEmpty {
+            // Replace every existing variant rendition in place.
+            targets = existingVariant
+            let pixelTargets = targets.filter { !$0.isInternalLink }
+            if !pixelTargets.isEmpty { targets = pixelTargets }
+            // addAppearanceVariant clones keys and swaps the appearance
+            // slot to the same id, i.e. overwrites these entries.
+        } else {
+            // No variant yet: clone every non-variant icon rendition
+            // (all names/alternates) into the variant slot.
+            targets = allIcons.filter {
+                $0.appearanceID != darkID && $0.appearanceID != tintedID
+            }
+            if targets.isEmpty {
+                targets = allRenditions.filter {
+                    Self.isIconFamily($0, of: rendition, iconName: iconName)
+                        && $0.appearanceID != darkID && $0.appearanceID != tintedID
+                }
+            }
+            if targets.isEmpty { targets = [rendition] }
+            let pixelTargets = targets.filter { !$0.isInternalLink }
+            if !pixelTargets.isEmpty { targets = pixelTargets }
         }
-        if targets.isEmpty { targets = [rendition] }
-        let pixelTargets = targets.filter { !$0.isInternalLink }
-        if !pixelTargets.isEmpty { targets = pixelTargets }
         try addAppearanceVariant(to: targets, variant: variant, image: newImage, at: destinationURL,
                                  flattenBases: [iconName, rendition.assetName].compactMap { $0 })
         return targets.count
@@ -919,9 +941,13 @@ public extension AssetCatalog {
         var registry = Self.appearanceMap(Self.ocCall(keyStore, "appearances"))
         if registry.isEmpty { registry = registeredAppearances }
         let resolvedID: UInt16
-        if let known = registry[variant.name] {
+        if let known = registry[variant.name],
+           !(variant.name == "UIAppearanceDark" && known == 1) {
             resolvedID = known
         } else {
+            // Also migrates a UIAppearanceDark row wrongly registered as
+            // 1 by older CarEdit versions to the dark=2 convention; the
+            // old appearance-1 entries are orphaned and replaced below.
             let used = Set(registry.values)
             var candidate = max(variant.id, 1)
             while used.contains(candidate) { candidate = candidate &+ 1 }

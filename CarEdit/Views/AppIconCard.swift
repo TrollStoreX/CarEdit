@@ -196,6 +196,16 @@ struct AppIconCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Theme.amber.opacity(0.14)))
+        } else if !snapshot.infoDeclaresIconName {
+            Label("图标更换可能无效：Info.plist 未声明 CFBundleIconName，系统可能不读 .car 里的深色等外观变体（Info.plist 是签名特殊槽位，不能直接改）。",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.amber)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Theme.amber.opacity(0.14)))
         } else if !snapshot.looseIconFiles.isEmpty {
             Label("图标更换可能无效：App 包内有散装图标 PNG，系统可能优先用它们，只改 .car 图标可能不变。",
                   systemImage: "exclamationmark.triangle.fill")
@@ -457,14 +467,14 @@ struct AppIconCard: View {
                     DispatchQueue.global(qos: .userInitiated).async {
                         // Read the bundle car directly (no library copy)
                         // and compare its icon with the chosen image.
-                        var verdict = "验证：未能读回 App 包图标，请注销桌面后肉眼确认。"
+                        var verdict = "文件验证：未能读回 App 包图标，请注销桌面后肉眼确认。"
                         if let fresh = AppIconInspector.inspect(app: app) {
                             let bundleImage = applied.slot == .dark ? fresh.dark.image : fresh.light.image
                             if let bundleImage,
                                let diff = AppIconInspector.iconDifference(bundleImage, image) {
                                 verdict = diff < 0.08
-                                    ? "验证：App 包内图标已确认是新图 ✓"
-                                    : "验证：⚠ 写回后读到的图标与新图不一致（差异 \(Int(diff * 100))%），替换可能无效，注销后仍不变请把 App 名发我排查。"
+                                    ? "文件验证：App 包 car 内已确认写入新图 ✓（这只证明文件写对了，不等于桌面已生效；注销/重启后看桌面\(applied.slot == .dark ? "，深色还需桌面图标外观设为深色或自动、且系统处于深色" : "")）"
+                                    : "文件验证：⚠ 写回后读到的图标与新图不一致（差异 \(Int(diff * 100))%），替换可能无效，注销后仍不变请把 App 名发我排查。"
                             }
                         }
                         DispatchQueue.main.async {

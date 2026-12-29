@@ -58,12 +58,27 @@ struct AppIconSnapshot {
     var internalLinkIconCount: Int = 0
     /// Icon renditions belonging to the primary icon family.
     var familyIconCount: Int = 0
+    /// Info.plist declares CFBundleIconName (primary icon). Without it
+    /// the system may ignore appearance variants in the .car.
+    var infoDeclaresIconName: Bool = true
 }
 
 /// Finds the home-screen icon (light + dark) of an installed app inside its
 /// `.car` files, and the renditions an edit should act on.
 enum AppIconInspector {
     /// CFBundleIcons → CFBundlePrimaryIcon → CFBundleIconName, or "AppIcon".
+    static func infoDeclaresIconName(inBundle bundleURL: URL) -> Bool {
+        let plistURL = bundleURL.appendingPathComponent("Info.plist")
+        guard let info = NSDictionary(contentsOf: plistURL) as? [String: Any] else { return false }
+        if let icons = info["CFBundleIcons"] as? [String: Any],
+           let primary = icons["CFBundlePrimaryIcon"] as? [String: Any],
+           let name = primary["CFBundleIconName"] as? String, !name.isEmpty {
+            return true
+        }
+        if let name = info["CFBundleIconName"] as? String, !name.isEmpty { return true }
+        return false
+    }
+
     static func iconName(inBundle bundleURL: URL) -> String {
         let plistURL = bundleURL.appendingPathComponent("Info.plist")
         if let info = NSDictionary(contentsOf: plistURL) as? [String: Any] {
@@ -146,6 +161,7 @@ enum AppIconInspector {
             guard let catalog = try? AssetCatalog(fileURL: readURL) else { continue }
             if var snapshot = snapshot(in: catalog, car: car, iconName: name) {
                 snapshot.looseIconFiles = looseIconFiles(inBundle: app.bundleURL, iconName: name)
+                snapshot.infoDeclaresIconName = infoDeclaresIconName(inBundle: app.bundleURL)
                 return snapshot
             }
         }
@@ -168,7 +184,7 @@ enum AppIconInspector {
             darkImage = nil
         }
         let registry = catalog.registeredAppearances
-        let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 1 : -1)
+        let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 2 : -1)
         let tintedID = registry["ISAppearanceTintable"].map { Int($0) } ?? -1
         let allIcons = catalog.allRenditions.filter { $0.type == .icon && $0.part == 220 }
         var result = AppIconSnapshot(

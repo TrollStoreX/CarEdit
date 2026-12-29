@@ -102,14 +102,16 @@ struct DocumentThumbnail: View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
                 .fill(Theme.controlFill)
-            Checkerboard(square: 7)
-                .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
             if let image {
+                // Full-bleed iOS icon shape: no transparency checkerboard,
+                // no inset padding — cropped to the squircle like the
+                // home screen renders it.
                 Image(uiImage: image)
                     .resizable()
                     .interpolation(.high)
-                    .scaledToFit()
-                    .padding(7)
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
             } else {
                 Image(systemName: "square.stack.3d.up")
                     .font(.system(size: size * 0.34, weight: .regular))

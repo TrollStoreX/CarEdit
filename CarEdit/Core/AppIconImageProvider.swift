@@ -43,6 +43,10 @@ enum AppIconImageProvider {
 
     /// After an icon edit or restore, drop the cached decode so the list
     /// shows the new icon.
+    static func clearAll() {
+        lock.lock(); cache = [:]; lock.unlock()
+    }
+
     static func invalidate(bundleID: String) {
         lock.lock()
         cache[bundleID] = nil

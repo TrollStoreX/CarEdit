@@ -3,10 +3,6 @@ import SwiftUI
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryStore
 
-    /// Provided by `RootView`: false while a detail page is pushed, so the
-    /// floating tab bar hides behind it. Nil when shown standalone.
-    var tabBarVisible: Binding<Bool>? = nil
-
     @State private var path = NavigationPath()
     @State private var query = ""
     @State private var activeSheet: LibrarySheet?
@@ -16,6 +12,7 @@ struct LibraryView: View {
     @State private var deleteTarget: CarDocument?
     @State private var isImporting = false
     @State private var toast: String?
+    @State private var confirmClearCache = false
 
     /// One sheet slot for the whole screen. Several sibling `.sheet` modifiers on the
     /// same view fight each other in SwiftUI, which is one reason a picker can open
@@ -70,9 +67,6 @@ struct LibraryView: View {
                 InstalledAppsView(path: $path)
             }
             .toolbar { toolbarContent }
-            .onChange(of: path.count) { count in
-                tabBarVisible?.wrappedValue = count == 0
-            }
             .sheet(item: $activeSheet) { sheet in
                 sheetContent(sheet)
             }
@@ -108,13 +102,19 @@ struct LibraryView: View {
             } message: {
                 Text(library.lastError ?? "")
             }
+            .confirmationDialog("清除全部缓存？", isPresented: $confirmClearCache,
+                                titleVisibility: .visible) {
+                Button("清除缓存（含原始备份）", role: .destructive) { clearCache() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("将删除图标编辑的工作副本、已安装 App 的原始 car 备份、已安装目录缓存和图标缓存。手动导入的 .car 不受影响。\n\n⚠ 原始备份删掉后，已修改的 App 将无法恢复到真正的原始图标；下次修改时会把当前文件当作原始备份存档。")
+            }
             .toast($toast, symbol: "square.and.arrow.down.fill", tint: Theme.mint)
             .onOpenURL { url in
                 library.receive(url)
                 if let error = library.lastError { toast = error }
             }
             .onAppear {
-                tabBarVisible?.wrappedValue = path.count == 0
                 library.importPendingFilesIfNeeded()
                 library.refresh()
                 if let notice = library.inboxNotice {
@@ -186,8 +186,16 @@ struct LibraryView: View {
 
     // MARK: Content
 
+    /// Working copies copied out of installed apps for icon editing are
+    /// internal scratch files — they must not clutter the home list
+    /// every time an icon is replaced. Only manually imported .car
+    /// files show here; app copies stay reachable from the app page.
+    private var visibleDocuments: [CarDocument] {
+        library.documents.filter { library.origin(for: $0) == nil }
+    }
+
     private var filteredDocuments: [CarDocument] {
-        let base = library.documents.filter {
+        let base = visibleDocuments.filter {
             query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
         }
         switch sortOrder {
@@ -198,7 +206,7 @@ struct LibraryView: View {
     }
 
     private var totalSize: Int64 {
-        library.documents.reduce(0) { $0 + $1.size }
+        visibleDocuments.reduce(0) { $0 + $1.size }
     }
 
     private var scrollContent: some View {
@@ -207,6 +215,8 @@ struct LibraryView: View {
                 summaryPanel
 
                 installedAppsEntry
+
+                clearCacheEntry
 
                 if filteredDocuments.isEmpty {
                     emptyState
@@ -219,6 +229,8 @@ struct LibraryView: View {
                 }
 
                 footerNote
+
+                telegramEntry
             }
             .padding(.horizontal, 18)
             .padding(.top, 6)
@@ -249,7 +261,7 @@ struct LibraryView: View {
             }
 
             HStack(spacing: 0) {
-                statItem(value: "\(library.documents.count)", title: "个文件")
+                statItem(value: "\(visibleDocuments.count)", title: "个文件")
                 divider
                 statItem(value: Format.bytes(totalSize), title: "总占用")
                 divider
@@ -352,6 +364,75 @@ struct LibraryView: View {
         .padding(.horizontal, 18)
         .glassPanel(cornerRadius: 26)
         .cardStroke(26)
+    }
+
+    private var clearCacheEntry: some View {
+        Button {
+            confirmClearCache = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "trash")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.amber)
+                    .frame(width: 36, height: 36)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(Theme.amber.opacity(0.14)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("清除缓存")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("工作副本 · 原始 car 备份 · 目录与图标缓存")
+                        .font(.system(size: 11.5, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassPanel(cornerRadius: 20)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func clearCache() {
+        let copies = library.clearWorkingCopies()
+        let backups = AppBundleWriter.shared.clearAllBackups()
+        InstalledAppsCache.shared.clear()
+        AppIconImageProvider.clearAll()
+        let freed = Format.bytes(copies.bytes + backups.bytes)
+        toast = "已清除缓存：工作副本 \(copies.count) 个、原始备份 \(backups.count) 个，释放 \(freed)"
+    }
+
+    private var telegramEntry: some View {
+        Link(destination: URL(string: "https://t.me/iOS_TrollStore")!) {
+            HStack(spacing: 12) {
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(Theme.accentGradient))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Telegram 巨魔商店频道")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("t.me/iOS_TrollStore")
+                        .font(.system(size: 11.5, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassPanel(cornerRadius: 20)
+        }
+        .buttonStyle(.plain)
     }
 
     private var footerNote: some View {

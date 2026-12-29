@@ -53,6 +53,16 @@ final class InstalledAppsCache: ObservableObject {
 
     /// Very first scan only (no persisted cache yet); later calls are
     /// no-ops, including after relaunch.
+    /// Drops the persisted scan cache; the next visit to the
+    /// installed-apps page scans once again.
+    func clear() {
+        apps = []
+        scanError = nil
+        hasScanned = false
+        lastScanAt = nil
+        try? FileManager.default.removeItem(at: Self.cacheURL)
+    }
+
     func scanIfNeeded() {
         guard !hasScanned else { return }
         rescan()

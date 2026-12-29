@@ -62,6 +62,8 @@ enum AppIconEditor {
                 // Always refresh the origin: after the target app updates,
                 // its container path changes and a stale origin would write
                 // back into the old (gone) bundle — "改了没反应".
+                library.pruneDuplicateCopies(forCarPath: car.url.path,
+                                             keeping: libraryURL.lastPathComponent)
                 let previous = library.origin(for: doc)
                 library.setOrigin(AppCarOrigin(
                     appName: app.name, bundleID: app.bundleID,

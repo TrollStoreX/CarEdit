@@ -82,49 +82,6 @@ final class AppBundleWriter {
         }
     }
 
-    /// Records the current app-bundle `.car` as the app's original backup,
-    /// without writing anything into the bundle. Does nothing (success) when
-    /// an original is already recorded for this app.
-    func archiveOriginal(appName: String, bundleID: String, carPath: String,
-                         completion: @escaping (Result<AppBackupInfo, Error>) -> Void) {
-        queue.async {
-            let result = Result { () -> AppBackupInfo in
-                AppPaths.createDirectoriesIfNeeded()
-                let fm = FileManager.default
-                guard fm.fileExists(atPath: carPath) else {
-                    throw WriteFailure(message: "App 包里的原文件不存在")
-                }
-                if let existing = self.originalBackup(forBundleID: bundleID) {
-                    return existing
-                }
-                var st = stat()
-                guard lstat(carPath, &st) == 0 else {
-                    throw WriteFailure(message: "无法读取原文件属性（errno \(errno)）")
-                }
-                return try self.ensureOriginalBackup(
-                    bundleID: bundleID, appName: appName, destinationPath: carPath,
-                    owner: st.st_uid, group: st.st_gid, mode: st.st_mode
-                )
-            }
-            DispatchQueue.main.async { completion(result) }
-        }
-    }
-
-    /// Deletes one backup (file + metadata) and forgets it in the originals
-    /// registry.
-    func deleteBackup(_ backup: AppBackupInfo) {
-        queue.sync {
-            let fm = FileManager.default
-            try? fm.removeItem(at: backup.fileURL)
-            try? fm.removeItem(at: backup.metadataURL)
-            var registry = loadRegistry()
-            if registry[backup.bundleID]?.fileName == backup.fileName {
-                registry.removeValue(forKey: backup.bundleID)
-                saveRegistry(registry)
-            }
-        }
-    }
-
     /// Backups recorded for one app-bundle car path, newest first.
     func backups(forCarPath carPath: String) -> [AppBackupInfo] {
         allBackups().filter { $0.carPath == carPath }
@@ -136,6 +93,27 @@ final class AppBundleWriter {
     /// overwritten by later modifications, so restore always returns
     /// to the true original — even after the app updates and its
     /// container path changes.
+    /// Deletes every archived original .car backup and the registry.
+    /// After this, modified apps can no longer be restored to their
+    /// true original; the next edit archives the current file instead.
+    @discardableResult
+    func clearAllBackups() -> (count: Int, bytes: Int64) {
+        var count = 0
+        var bytes: Int64 = 0
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: AppPaths.backups, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        for url in files {
+            if url.pathExtension.lowercased() == "car" {
+                count += 1
+                if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
+                    bytes += Int64(size)
+                }
+            }
+            try? FileManager.default.removeItem(at: url)
+        }
+        return (count, bytes)
+    }
+
     func originalBackup(forBundleID bundleID: String) -> AppBackupInfo? {
         if let recorded = loadRegistry()[bundleID],
            FileManager.default.fileExists(atPath: recorded.fileURL.path) {
