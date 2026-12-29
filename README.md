@@ -108,3 +108,21 @@ CarEdit 以 **GNU GPL-3.0** 授权（见 `LICENSE`）。
 ## v1.7.6（注销桌面立即生效）
 
 - 修改/写回/恢复成功后弹窗可点「注销桌面立即生效」：先失效 IconServices 图标缓存，再 SIGKILL SpringBoard 让其重启重渲染图标，不用重启设备；图标卡片也有常驻「注销桌面」按钮。注销失败（引擎未开启等）会提示重启设备。
+
+## v1.7.7（首次备份登记 + 文件收拢 + 注销诊断）
+
+- 原始 car 备份按 bundleID 登记在 Backups/originals.json：只在首次修改时备份并记录，之后修改不再备份、不覆盖；恢复不产生新备份；App 更新路径变化后仍能按 bundleID 找到并恢复到当前路径。旧版备份会自动收养最早一份登记。
+- 所有文件收进 Documents/CarEdit/（Library/Backups/Exports/Logs），主目录不再散落；旧文件夹首次启动自动迁移。
+- 注销桌面：kill 失败时弹窗显示具体原因（找不到进程/kill errno），并增加 FrontBoardServices exitAndRelaunch 兜底通道。
+
+## v1.7.8（移植 Facet 注销：NeoSpring 兜底）
+
+- 注销桌面按 Facet 的顺序：先失效图标缓存 + SIGKILL SpringBoard；kill 被沙盒拒绝时自动切到 NeoSpring WebKit 注销（移植自 huami1314/Facet，GPL-3.0），全屏黑底进度页，超时显示 kill 失败原因并提示重启。
+
+## v1.7.9（新图标）
+
+- App 图标换成液态玻璃资源包方块（青蓝玻璃盒 + 滑出的图层），含浅色、深色、着色三套变体。
+
+## v1.7.10（已安装列表显示真实图标）
+
+- 已安装 App 列表每行显示该 App 自己的真实图标，直接从其 Assets.car 本地解码（不走 App Store：侧载 App 查不到且分地区），深色模式下 App 自带深色图标时自动显示深色版；解码在后台串行进行并缓存，读不到时回退字母徽章。

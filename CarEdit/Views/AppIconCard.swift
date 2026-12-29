@@ -32,6 +32,8 @@ struct AppIconCard: View {
     /// Success alerts offer an immediate respring so the new icon shows
     /// without rebooting.
     @State private var alertOffersRespring = false
+    @State private var showNeoSpring = false
+    @State private var respringDiagnostic: String?
 
     // MARK: Derived state
 
@@ -63,10 +65,10 @@ struct AppIconCard: View {
         return AppBundleWriter.shared.backups(forCarPath: car.url.path)
     }
 
-    /// The `.car` as it was before the first modification.
+    /// The recorded original `.car` (first backup for this app, by
+    /// bundleID; never overwritten by later modifications).
     private var originalBackup: AppBackupInfo? {
-        guard let car else { return nil }
-        return AppBundleWriter.shared.originalBackup(forCarPath: car.url.path)
+        AppBundleWriter.shared.originalBackup(forBundleID: app.bundleID)
     }
 
     var body: some View {
@@ -78,6 +80,9 @@ struct AppIconCard: View {
         .glassPanel(cornerRadius: 24)
         .cardStroke(24)
         .toast($toast)
+        .fullScreenCover(isPresented: $showNeoSpring) {
+            NeoSpringView(diagnostic: respringDiagnostic)
+        }
         .sheet(item: $request) { req in
             IconReplaceSheet(slot: req.slot, snapshot: req.snapshot) { image in
                 apply(slot: req.slot, image: image)
@@ -386,6 +391,7 @@ struct AppIconCard: View {
                 case .success(let write):
                     self.library.markWrittenBack(doc.url)
                     IconCache.invalidate(bundleID: self.app.bundleID)
+                    AppIconImageProvider.invalidate(bundleID: self.app.bundleID)
                     if var snap = self.snapshot {
                         if applied.slot == .light {
                             snap.light.image = image
@@ -420,6 +426,7 @@ struct AppIconCard: View {
                 case .success(let write):
                     library.markWrittenBack(doc.url)
                     IconCache.invalidate(bundleID: app.bundleID)
+                    AppIconImageProvider.invalidate(bundleID: app.bundleID)
                     alertTitle = "已写回"
                     alertMessage = "已写入 \(app.name) 的 \(car?.name ?? ".car")。\n原始 car 备份：\((originalBackup ?? write.backup).fileName)，可点「恢复原始 car」还原。\n\n注销桌面即可看到新图标，也可以稍后重启设备。"
                     alertOffersRespring = true
@@ -435,8 +442,12 @@ struct AppIconCard: View {
     /// screen re-renders this app's icon from its bundle.
     private func respringNow() {
         IconCache.invalidate(bundleID: app.bundleID)
-        if !Respring.now() {
-            toast = "注销桌面失败（可能引擎未开启），请重启设备让图标生效"
+        AppIconImageProvider.invalidate(bundleID: app.bundleID)
+        if let problem = Respring.now() {
+            // Direct kill refused (sandbox): Facet falls back to the
+            // NeoSpring WebKit respring, which needs no escape.
+            respringDiagnostic = problem
+            showNeoSpring = true
         }
     }
 
@@ -445,7 +456,7 @@ struct AppIconCard: View {
         let doc = libraryCopy
         isBusy = true
         busyText = "正在恢复原始 car…"
-        AppBundleWriter.shared.restore(backup: backup) { result in
+        AppBundleWriter.shared.restore(backup: backup, currentCarPath: car?.url.path) { result in
             Task { @MainActor in
                 isBusy = false
                 switch result {
@@ -458,6 +469,7 @@ struct AppIconCard: View {
                         library.markWrittenBack(doc.url)
                     }
                     IconCache.invalidate(bundleID: self.app.bundleID)
+                    AppIconImageProvider.invalidate(bundleID: self.app.bundleID)
                     self.snapshot = nil
                     loadSnapshot()
                     self.alertTitle = "已恢复原始 car"

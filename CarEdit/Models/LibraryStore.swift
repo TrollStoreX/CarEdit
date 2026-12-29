@@ -32,7 +32,7 @@ final class LibraryStore: ObservableObject {
     private static let lastOpenURLKey = "CarEditLastOpenURL"
     private static let originsFileName = "CarEdit App Origins.json"
 
-    private var originsURL: URL { AppPaths.documents.appendingPathComponent(Self.originsFileName) }
+    private var originsURL: URL { AppPaths.root.appendingPathComponent(Self.originsFileName) }
 
     init() {
         lastOpenURLDescription = UserDefaults.standard.string(forKey: Self.lastOpenURLKey) ?? "尚未收到"

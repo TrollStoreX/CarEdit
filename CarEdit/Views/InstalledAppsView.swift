@@ -462,10 +462,19 @@ struct InstalledAppsView: View {
     }
 }
 
-/// A generated badge standing in for the app icon (no icon decoding needed
-/// before the sandbox is open).
+/// The app's real icon decoded from its Assets.car (dark variant in dark
+/// mode when the app ships one), with a generated letter badge as the
+/// placeholder while decoding or when no icon can be read.
 struct AppIconBadge: View {
     let app: InstalledApp
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var icons: AppIconImageProvider.Icons?
+
+    private var displayImage: UIImage? {
+        guard let icons else { return nil }
+        if colorScheme == .dark, let dark = icons.dark { return dark }
+        return icons.light
+    }
 
     private static let palettes: [[Color]] = [
         [Color(red: 0.38, green: 0.58, blue: 1.00), Color(red: 0.24, green: 0.36, blue: 0.95)],
@@ -486,6 +495,27 @@ struct AppIconBadge: View {
     }
 
     var body: some View {
+        Group {
+            if let image = displayImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 46, height: 46)
+                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .strokeBorder(.white.opacity(0.18), lineWidth: 0.8)
+                    )
+            } else {
+                letterBadge
+            }
+        }
+        .task(id: app.bundleID) {
+            icons = await AppIconImageProvider.icons(for: app)
+        }
+    }
+
+    private var letterBadge: some View {
         RoundedRectangle(cornerRadius: 13, style: .continuous)
             .fill(LinearGradient(colors: palette, startPoint: .topLeading, endPoint: .bottomTrailing))
             .frame(width: 46, height: 46)

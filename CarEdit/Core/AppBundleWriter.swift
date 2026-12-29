@@ -1,6 +1,6 @@
 import Foundation
 
-/// Metadata stored next to each backup in `Documents/CarEdit Backups`.
+/// Metadata stored next to each backup in `Documents/CarEdit/Backups`.
 struct AppBackupInfo: Codable, Hashable, Identifiable {
     var fileName: String
     var carPath: String
@@ -57,18 +57,26 @@ final class AppBundleWriter {
         queue.async {
             let result = Result {
                 try self.performWrite(source: libraryFile, destinationPath: origin.carPath,
-                                      appName: origin.appName, bundleID: origin.bundleID)
+                                      appName: origin.appName, bundleID: origin.bundleID,
+                                      recordOriginal: true)
             }
             DispatchQueue.main.async { completion(result) }
         }
     }
 
     /// Writes a backup back over the app-bundle file it was taken from.
-    func restore(backup: AppBackupInfo, completion: @escaping (Result<WriteResult, Error>) -> Void) {
+    /// Restoring never creates a new backup: the recorded original is
+    /// the one and only backup for the app.
+    func restore(backup: AppBackupInfo, currentCarPath: String? = nil,
+                 completion: @escaping (Result<WriteResult, Error>) -> Void) {
         queue.async {
             let result = Result {
-                try self.performWrite(source: backup.fileURL, destinationPath: backup.carPath,
-                                      appName: backup.appName, bundleID: backup.bundleID)
+                // The app may have updated since the backup was recorded;
+                // write to its current bundle path when known.
+                try self.performWrite(source: backup.fileURL,
+                                      destinationPath: currentCarPath ?? backup.carPath,
+                                      appName: backup.appName, bundleID: backup.bundleID,
+                                      recordOriginal: false, knownBackup: backup)
             }
             DispatchQueue.main.async { completion(result) }
         }
@@ -79,12 +87,85 @@ final class AppBundleWriter {
         allBackups().filter { $0.carPath == carPath }
     }
 
-    /// The original `.car`: the earliest backup taken for this path,
-    /// i.e. the file as it was before CarEdit first modified it. Later
-    /// backups capture intermediate (already modified) states, so the
-    /// restore button must use this one, not the newest.
+    /// The recorded original `.car` for an app: the backup taken
+    /// before CarEdit first modified it, registered by bundleID in
+    /// `Backups/originals.json`. It is recorded once and never
+    /// overwritten by later modifications, so restore always returns
+    /// to the true original — even after the app updates and its
+    /// container path changes.
+    func originalBackup(forBundleID bundleID: String) -> AppBackupInfo? {
+        if let recorded = loadRegistry()[bundleID],
+           FileManager.default.fileExists(atPath: recorded.fileURL.path) {
+            return recorded
+        }
+        // Adopt a pre-registry backup: the earliest one for this app.
+        let legacy = allBackups().filter { $0.bundleID == bundleID }.last
+        if let legacy {
+            var registry = loadRegistry()
+            registry[bundleID] = legacy
+            saveRegistry(registry)
+        }
+        return legacy
+    }
+
     func originalBackup(forCarPath carPath: String) -> AppBackupInfo? {
         backups(forCarPath: carPath).last
+    }
+
+    // MARK: Originals registry
+
+    private var registryURL: URL {
+        AppPaths.backups.appendingPathComponent("originals.json")
+    }
+
+    private func loadRegistry() -> [String: AppBackupInfo] {
+        guard let data = try? Data(contentsOf: registryURL),
+              let decoded = try? JSONDecoder().decode([String: AppBackupInfo].self, from: data)
+        else { return [:] }
+        return decoded
+    }
+
+    private func saveRegistry(_ registry: [String: AppBackupInfo]) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? encoder.encode(registry) {
+            try? data.write(to: registryURL, options: .atomic)
+        }
+    }
+
+    /// Returns the recorded original for `bundleID`, creating and
+    /// recording it from the current bundle file only when none exists
+    /// yet. An existing record (and its file) is never overwritten.
+    private func ensureOriginalBackup(bundleID: String, appName: String,
+                                      destinationPath: String,
+                                      owner: UInt32, group: UInt32,
+                                      mode: UInt16) throws -> AppBackupInfo {
+        if let existing = originalBackup(forBundleID: bundleID) {
+            return existing
+        }
+        let fm = FileManager.default
+        let baseName = (destinationPath as NSString).lastPathComponent
+            .replacingOccurrences(of: "/", with: "-")
+        let safeBundle = bundleID.isEmpty ? "unknown" : bundleID
+        let backupName = "\(safeBundle)-original-\(baseName)"
+        let backupURL = AppPaths.backups.appendingPathComponent(backupName)
+        if !fm.fileExists(atPath: backupURL.path) {
+            do {
+                try fm.copyItem(at: URL(fileURLWithPath: destinationPath), to: backupURL)
+            } catch {
+                throw WriteFailure(message: "备份原始 car 失败：\(error.localizedDescription)")
+            }
+        }
+        let info = AppBackupInfo(
+            fileName: backupName, carPath: destinationPath, appName: appName,
+            bundleID: bundleID, createdAt: Date(),
+            originalOwner: owner, originalGroup: group, originalMode: mode
+        )
+        Self.writeMetadata(info)
+        var registry = loadRegistry()
+        registry[bundleID] = info
+        saveRegistry(registry)
+        return info
     }
 
     /// Every backup in `Documents/CarEdit Backups`, newest first.
@@ -104,7 +185,8 @@ final class AppBundleWriter {
     // MARK: Write
 
     private func performWrite(source: URL, destinationPath: String, appName: String,
-                              bundleID: String) throws -> WriteResult {
+                              bundleID: String, recordOriginal: Bool,
+                              knownBackup: AppBackupInfo? = nil) throws -> WriteResult {
         AppPaths.createDirectoriesIfNeeded()
         let fm = FileManager.default
         guard fm.fileExists(atPath: source.path) else {
@@ -123,25 +205,25 @@ final class AppBundleWriter {
         let originalGroup = st.st_gid
         let originalMode = st.st_mode
 
-        // 2. Backup the original file before anything is touched.
-        let baseName = (destinationPath as NSString).lastPathComponent
-            .replacingOccurrences(of: "/", with: "-")
-        // Millisecond stamp + random suffix: two write-backs in the same
-        // second (or two apps with an "Assets.car") must not collide and
-        // fail the backup copy.
-        let backupName = "\(Self.stamp())-\(UUID().uuidString.prefix(6))-\(baseName)"
-        let backupURL = AppPaths.backups.appendingPathComponent(backupName)
-        do {
-            try fm.copyItem(at: URL(fileURLWithPath: destinationPath), to: backupURL)
-        } catch {
-            throw WriteFailure(message: "备份原文件失败：\(error.localizedDescription)")
+        // 2. Record the app's original .car before anything is touched.
+        //    Only the first modification creates it; later writes reuse
+        //    the recorded original and never overwrite it. Restoring
+        //    creates no backup at all.
+        let info: AppBackupInfo
+        if recordOriginal {
+            info = try ensureOriginalBackup(
+                bundleID: bundleID, appName: appName,
+                destinationPath: destinationPath,
+                owner: originalOwner, group: originalGroup, mode: originalMode)
+        } else if let knownBackup {
+            info = knownBackup
+        } else {
+            info = AppBackupInfo(
+                fileName: "", carPath: destinationPath, appName: appName,
+                bundleID: bundleID, createdAt: Date(),
+                originalOwner: originalOwner, originalGroup: originalGroup,
+                originalMode: originalMode)
         }
-        let info = AppBackupInfo(
-            fileName: backupName, carPath: destinationPath, appName: appName, bundleID: bundleID,
-            createdAt: Date(), originalOwner: originalOwner, originalGroup: originalGroup,
-            originalMode: originalMode
-        )
-        Self.writeMetadata(info)
 
         // 3. Open the bundle write window. Closed again in the defer below.
         guard waitForWindow(open: true) else {
