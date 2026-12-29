@@ -41,16 +41,18 @@ final class TerminusSession: ObservableObject {
     }
 
     var isPrepared: Bool {
-        TerminusController.sharedController.isPrepared || state == .ready
+        TerminusController.shared.isPrepared || state == .ready
     }
 
     /// Cheap attempt to reuse the tokens issued earlier in this boot.
     func adoptCachedTokensIfPossible() {
-        guard state == .idle, !TerminusController.sharedController.isPrepared else { return }
-        TerminusController.sharedController.adoptCachedTokens { [weak self] adopted in
-            guard adopted, let self else { return }
-            self.statusText = TerminusController.recordedStatus
-            self.state = .ready
+        guard state == .idle, !TerminusController.shared.isPrepared else { return }
+        TerminusController.shared.adoptCachedTokens { [weak self] adopted in
+            Task { @MainActor in
+                guard adopted, let self else { return }
+                self.statusText = TerminusController.recordedStatus
+                self.state = .ready
+            }
         }
     }
 
@@ -69,17 +71,19 @@ final class TerminusSession: ObservableObject {
         writeReport(to: url, outcome: "进行中", message: "")
         startPolling()
 
-        TerminusController.sharedController.prepare { [weak self] ok, message in
-            guard let self else { return }
-            self.stopPolling()
-            self.statusText = TerminusController.recordedStatus
-            if ok {
-                self.state = .ready
-                self.writeReport(to: url, outcome: "成功", message: message)
-            } else {
-                self.failureMessage = message
-                self.state = .failed(message)
-                self.writeReport(to: url, outcome: "失败", message: message)
+        TerminusController.shared.prepare { [weak self] ok, message in
+            Task { @MainActor in
+                guard let self else { return }
+                self.stopPolling()
+                self.statusText = TerminusController.recordedStatus
+                if ok {
+                    self.state = .ready
+                    self.writeReport(to: url, outcome: "成功", message: message)
+                } else {
+                    self.failureMessage = message
+                    self.state = .failed(message)
+                    self.writeReport(to: url, outcome: "失败", message: message)
+                }
             }
         }
     }
