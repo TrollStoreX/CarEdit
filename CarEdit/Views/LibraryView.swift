@@ -573,7 +573,6 @@ struct LibraryView: View {
     // MARK: Toolbar
 
     @ToolbarContentBuilder
-    @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         if mode == .importPage {
         ToolbarItem(placement: .navigationBarTrailing) {
