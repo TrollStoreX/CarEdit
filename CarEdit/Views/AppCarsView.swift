@@ -14,6 +14,7 @@ struct AppCarsView: View {
     @State private var importingID: String?
     @State private var importedIDs: Set<String> = []
     @State private var errorText: String?
+    @State private var toast: String?
 
     init(app: InstalledApp, path: Binding<NavigationPath>) {
         self.app = app
@@ -42,6 +43,7 @@ struct AppCarsView: View {
             .scrollIndicators(.hidden)
         }
         .navigationTitle(app.name)
+        .toast($toast)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -265,6 +267,58 @@ struct AppCarsView: View {
         }
         .buttonStyle(.plain)
         .disabled(importingID != nil)
+        .contextMenu {
+            Button {
+                shareCar(car)
+            } label: {
+                Label("分享到其他软件", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                exportToWorkbench(car)
+            } label: {
+                Label("导出到工作台", systemImage: "tray.and.arrow.down")
+            }
+        }
+    }
+
+    /// Long-press export: copy the bundle .car into Exports and open the
+    /// system share sheet so it can go to Files / other apps.
+    private func shareCar(_ car: AppCarFile) {
+        let preferred = Self.importName(app: app, car: car)
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                AppPaths.createDirectoriesIfNeeded()
+                let destination = LibraryStore.uniqueDestination(for: preferred, in: AppPaths.exports)
+                try FileManager.default.copyItem(at: car.url, to: destination)
+                DispatchQueue.main.async { SharePresenter.present(destination) }
+            } catch {
+                DispatchQueue.main.async {
+                    errorText = "导出失败：\(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    /// Long-press export to the workbench: a manual-import copy (no origin),
+    /// so it shows in the 导入 tab list like an imported .car.
+    private func exportToWorkbench(_ car: AppCarFile) {
+        let preferred = Self.importName(app: app, car: car)
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let destination = try LibraryStore.copyCarFromApp(car.url, preferredName: preferred)
+                DispatchQueue.main.async {
+                    if library.registerImportedFile(at: destination) != nil {
+                        toast = "已导出到工作台：\(destination.lastPathComponent)"
+                    } else {
+                        errorText = "已复制，但无法登记这个文件：\(destination.lastPathComponent)"
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    errorText = "导出失败：\(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     @ViewBuilder

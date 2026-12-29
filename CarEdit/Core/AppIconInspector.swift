@@ -7,7 +7,7 @@ enum AppIconSlot: String {
     case light
     case dark
 
-    var title: String { self == .light ? "亮色图标" : "深色图标" }
+    var title: String { self == .light ? "浅色图标" : "深色图标" }
 }
 
 /// Snapshot of an app's icon as it currently looks in its bundle.

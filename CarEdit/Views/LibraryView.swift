@@ -1,6 +1,12 @@
 import SwiftUI
 
 struct LibraryView: View {
+    /// 首页 shows only the installed-app icon entry, clear cache and
+    /// Telegram. The imported .car library (list, empty state,
+    /// search, sort, workbench) lives entirely in the 导入 tab.
+    enum Mode { case home, importPage }
+    var mode: Mode = .home
+
     @EnvironmentObject private var library: LibraryStore
 
     @State private var path = NavigationPath()
@@ -44,16 +50,16 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ZStack {
-                AuroraBackground()
-                scrollContent
-                if isImporting {
-                    importingOverlay
+            Group {
+                if mode == .importPage {
+                    mainContent
+                        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索 .car 文件")
+                } else {
+                    mainContent
                 }
             }
-            .navigationTitle("资源目录")
+            .navigationTitle(mode == .importPage ? "导入" : "资源目录")
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索 .car 文件")
             .navigationDestination(for: CarDocument.self) { document in
                 CatalogBrowserView(document: document)
             }
@@ -200,32 +206,96 @@ struct LibraryView: View {
         visibleDocuments.reduce(0) { $0 + $1.size }
     }
 
+    private var mainContent: some View {
+        ZStack {
+            AuroraBackground()
+            scrollContent
+            if isImporting {
+                importingOverlay
+            }
+        }
+    }
+
     private var scrollContent: some View {
         ScrollView {
             VStack(spacing: 16) {
-                installedAppsEntry
+                if mode == .importPage {
+                    workbenchPanel
 
-                if filteredDocuments.isEmpty {
-                    emptyState
-                } else {
-                    VStack(spacing: 10) {
-                        ForEach(filteredDocuments) { document in
-                            documentRow(document)
+                    if filteredDocuments.isEmpty {
+                        emptyState
+                    } else {
+                        VStack(spacing: 10) {
+                            ForEach(filteredDocuments) { document in
+                                documentRow(document)
+                            }
                         }
                     }
+
+                    howToCard
+                } else {
+                    installedAppsEntry
+
+                    footerNote
+
+                    clearCacheEntry
+
+                    telegramEntry
                 }
-
-                footerNote
-
-                clearCacheEntry
-
-                telegramEntry
             }
             .padding(.horizontal, 18)
             .padding(.top, 6)
             .padding(.bottom, 40)
         }
         .scrollIndicators(.hidden)
+    }
+
+    private var workbenchPanel: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("CAR 资源工作台")
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("浏览、替换并导出 .car 资源目录")
+                        .font(.system(size: 13, weight: .regular, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    activeSheet = .importer
+                } label: {
+                    Label("导入", systemImage: "plus")
+                }
+                .buttonStyle(PrimaryActionStyle())
+                .fixedSize()
+            }
+
+            HStack(spacing: 0) {
+                statItem(value: "\(visibleDocuments.count)", title: "个文件")
+                divider
+                statItem(value: Format.bytes(totalSize), title: "总占用")
+                divider
+                statItem(value: "26", title: "Liquid Glass")
+            }
+        }
+        .padding(18)
+        .glassPanel(cornerRadius: 26)
+        .cardStroke(26)
+    }
+
+    private var howToCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitleRow(title: "导入方式", systemImage: "square.and.arrow.down")
+            Text("点上方「导入」从文件 App 选择 .car 文件；也可以在其他 App 里把 .car 分享到 CarEdit，或把文件放进 CarEdit 的 Documents 文件夹。导入的 .car 只在导入页面显示。")
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+                .lineSpacing(3)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassPanel(cornerRadius: 22)
+        .cardStroke(22)
     }
 
     /// 修改已安装应用图标 is hard-gated to iOS 27.0–27.2.1 (the
@@ -503,7 +573,9 @@ struct LibraryView: View {
     // MARK: Toolbar
 
     @ToolbarContentBuilder
+    @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        if mode == .importPage {
         ToolbarItem(placement: .navigationBarTrailing) {
             Menu {
                 Picker("排序", selection: $sortOrder) {
@@ -522,6 +594,7 @@ struct LibraryView: View {
             } label: {
                 Image(systemName: "arrow.up.arrow.down.circle")
             }
+        }
         }
     }
 }

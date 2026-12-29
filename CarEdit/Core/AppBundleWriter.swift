@@ -82,46 +82,37 @@ final class AppBundleWriter {
         }
     }
 
-    /// Records the current app-bundle `.car` as the app's original backup,
-    /// without writing anything into the bundle. Does nothing (success) when
-    /// an original is already recorded for this app.
+    /// Manually archives an installed app's current bundle `.car` as its
+    /// recorded original (备份 tab), without modifying anything. If an
+    /// original is already recorded it is returned unchanged — archives
+    /// are never overwritten.
     func archiveOriginal(appName: String, bundleID: String, carPath: String,
                          completion: @escaping (Result<AppBackupInfo, Error>) -> Void) {
         queue.async {
             let result = Result { () -> AppBackupInfo in
                 AppPaths.createDirectoriesIfNeeded()
-                let fm = FileManager.default
-                guard fm.fileExists(atPath: carPath) else {
-                    throw WriteFailure(message: "App 包里的原文件不存在")
-                }
-                if let existing = self.originalBackup(forBundleID: bundleID) {
-                    return existing
-                }
                 var st = stat()
                 guard lstat(carPath, &st) == 0 else {
-                    throw WriteFailure(message: "无法读取原文件属性（errno \(errno)）")
+                    throw WriteFailure(message: "无法读取 App 包里的 car（errno \(errno)），请先开启引擎访问")
                 }
                 return try self.ensureOriginalBackup(
-                    bundleID: bundleID, appName: appName, destinationPath: carPath,
-                    owner: st.st_uid, group: st.st_gid, mode: st.st_mode
-                )
+                    bundleID: bundleID, appName: appName,
+                    destinationPath: carPath,
+                    owner: st.st_uid, group: st.st_gid, mode: st.st_mode)
             }
             DispatchQueue.main.async { completion(result) }
         }
     }
 
-    /// Deletes one backup (file + metadata) and forgets it in the originals
-    /// registry.
-    func deleteBackup(_ backup: AppBackupInfo) {
-        queue.sync {
-            let fm = FileManager.default
-            try? fm.removeItem(at: backup.fileURL)
-            try? fm.removeItem(at: backup.metadataURL)
-            var registry = loadRegistry()
-            if registry[backup.bundleID]?.fileName == backup.fileName {
-                registry.removeValue(forKey: backup.bundleID)
-                saveRegistry(registry)
-            }
+    /// Deletes an archive: file, metadata and registry record.
+    func deleteBackup(_ info: AppBackupInfo) {
+        let fm = FileManager.default
+        try? fm.removeItem(at: info.fileURL)
+        try? fm.removeItem(at: info.metadataURL)
+        var registry = loadRegistry()
+        if registry[info.bundleID]?.fileName == info.fileName {
+            registry[info.bundleID] = nil
+            saveRegistry(registry)
         }
     }
 

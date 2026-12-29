@@ -207,7 +207,7 @@ struct AppIconCard: View {
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Theme.amber.opacity(0.14)))
         } else if !snapshot.looseIconFiles.isEmpty {
-            Label("图标更换可能无效：App 包内有散装图标 PNG，系统可能优先用它们，只改 .car 图标可能不变。",
+            Label("包内含有其他图标 PNG，修改 .car 可能无效",
                   systemImage: "exclamationmark.triangle.fill")
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundStyle(Theme.amber)
@@ -303,13 +303,13 @@ struct AppIconCard: View {
     private func tileSubtitle(slot: AppIconSlot, snapshot: AppIconSnapshot) -> String {
         switch slot {
         case .light:
-            return "点按替换 · \(snapshot.light.sizeText)"
+            return "点击替换 · \(snapshot.light.sizeText)"
         case .dark:
             switch snapshot.darkSource {
             case .provided:
-                return "App 自带 · 点按替换 · \(snapshot.dark.sizeText)"
+                return "App 自带 · 点击替换 · \(snapshot.dark.sizeText)"
             case .systemGenerated:
-                return "系统生成 · 点按自定义"
+                return "系统生成 · 点击自定义"
             }
         }
     }
@@ -365,27 +365,8 @@ struct AppIconCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if snapshot.darkSource == .systemGenerated {
-                Label("深色图标由系统根据亮色图标自动生成，.car 里没有深色条目（预览为模拟效果）。点深色图标可写入自定义深色覆盖系统生成；恢复原始 car 后回到系统生成。",
-                      systemImage: "moon.stars")
-                    .font(.system(size: 10.5, design: .rounded))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
 
-            if !snapshot.looseIconFiles.isEmpty {
-                Label("这个 App 包根目录还有散装图标 PNG（\(snapshot.looseIconFiles.prefix(3).joined(separator: "、"))\(snapshot.looseIconFiles.count > 3 ? " 等 \(snapshot.looseIconFiles.count) 个" : "")）。如果系统优先用它们，只改 .car 图标可能不变，写回后重启仍没变就把这个情况告诉我。",
-                      systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(Theme.amber)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
 
-            Text("点图标选图后直接修改 App 包内的 \(car?.name ?? ".car")：修改前自动备份原始 car，改完可用「恢复原始 car」还原。直接修改会破坏 App 资源签名，个别 App 可能自检失败；建议先杀掉目标 App，改完注销桌面看新图标。")
-                .font(.system(size: 10.5, design: .rounded))
-                .foregroundStyle(Theme.textTertiary)
-                .lineSpacing(1.5)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

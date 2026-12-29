@@ -36,12 +36,12 @@ struct SettingsView: View {
                 AuroraBackground()
                 ScrollView {
                     VStack(spacing: 14) {
+                        telegramCard
                         aboutCard
                         diagnosticsCard
                         receiverCard
                         usageCard
                         licenseCard
-                        creatorCard
                         Text("Made for sideloading · 不收集任何数据")
                             .font(.system(size: 11, design: .rounded))
                             .foregroundStyle(Theme.textTertiary)
@@ -56,6 +56,36 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.large)
             .toast($toast)
         }
+    }
+
+    /// Telegram channel — first row of the 关于 tab.
+    private var telegramCard: some View {
+        Link(destination: creatorURL) {
+            HStack(spacing: 12) {
+                Image("TelegramIcon")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 42, height: 42)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Telegram 巨魔商店频道")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("t.me/iOS_TrollStore")
+                        .font(.system(size: 11.5, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassPanel(cornerRadius: 20)
+            .cardStroke(20)
+        }
+        .buttonStyle(.plain)
     }
 
     private var aboutCard: some View {

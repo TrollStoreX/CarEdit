@@ -17,6 +17,7 @@ struct InstalledAppsView: View {
     @State private var showLog = false
     @State private var toast: String?
     @State private var didAppear = false
+    @State private var confirmClearCache = false
 
     private var apps: [InstalledApp] { cache.apps }
     private var scanError: String? { cache.scanError }
@@ -42,8 +43,25 @@ struct InstalledAppsView: View {
                 if session.isPrepared { cache.rescan() }
             }
         }
-        .navigationTitle("已安装 App")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("修改已安装应用图标")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    confirmClearCache = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .accessibilityLabel("清除缓存")
+            }
+        }
+        .confirmationDialog("清除全部缓存？", isPresented: $confirmClearCache,
+                            titleVisibility: .visible) {
+            Button("清除缓存（含原始备份）", role: .destructive) { clearCache() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将删除图标编辑的工作副本、已安装 App 的原始 car 备份、已安装目录缓存和图标缓存。手动导入的 .car 不受影响。\n\n⚠ 原始备份删掉后，已修改的 App 将无法恢复到真正的原始图标；下次修改时会把当前文件当作原始备份存档。")
+        }
         .navigationDestination(for: InstalledApp.self) { app in
             AppCarsView(app: app, path: $path)
         }
@@ -68,6 +86,15 @@ struct InstalledAppsView: View {
         .onChange(of: cache.scanError) { newValue in
             if let newValue { toast = "扫描失败：\(newValue)" }
         }
+    }
+
+    private func clearCache() {
+        let copies = LibraryStore.shared.clearWorkingCopies()
+        let backups = AppBundleWriter.shared.clearAllBackups()
+        InstalledAppsCache.shared.clear()
+        AppIconImageProvider.clearAll()
+        let freed = Format.bytes(copies.bytes + backups.bytes)
+        toast = "已清除缓存：工作副本 \(copies.count) 个、原始备份 \(backups.count) 个，释放 \(freed)"
     }
 
     // MARK: Engine card
