@@ -2,13 +2,13 @@ name: Build IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, ios27-app-cars]
     paths-ignore:
       - "**/*.md"
   workflow_dispatch:
     inputs:
       xcode:
-        description: 使用的 Xcode 版本（留空则自动挑最新的 26.x）
+        description: 使用的 Xcode 版本（留空则自动挑带 iOS 27 SDK 的 Xcode）
         required: false
         default: ""
 
@@ -21,32 +21,40 @@ concurrency:
 
 jobs:
   build:
-    # Intel 池几乎不用排队；Apple 芯片池经常 15 分钟拿不到机器。
-    runs-on: macos-26-intel
-    timeout-minutes: 45
+    # Terminus 引擎要求 iOS 27 SDK（vm_statistics64 的 _Static_assert），
+    # 只有 xcode-27 运行器带对应 Xcode，macos-26-intel 编不过。
+    runs-on: xcode-27
+    timeout-minutes: 60
 
     steps:
       - name: 取代码
         uses: actions/checkout@v4
 
-      - name: 选择 Xcode
+      - name: 选择 Xcode（优先 iOS 27 SDK）
         id: xcode
         run: |
           set -euo pipefail
           echo "已安装的 Xcode："
           ls -d /Applications/Xcode*.app || true
           WANT="${{ github.event.inputs.xcode }}"
-          CANDIDATES="$WANT 26.5 26.4.1 26.3 26.2 26.1.1 26.0.1"
-          for v in $CANDIDATES; do
-            [ -z "$v" ] && continue
-            if [ -d "/Applications/Xcode_$v.app" ]; then
-              echo "DEVELOPER_DIR=/Applications/Xcode_$v.app/Contents/Developer" >> "$GITHUB_ENV"
-              echo "picked=$v" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
+          if [ -n "$WANT" ] && [ -d "/Applications/Xcode_$WANT.app" ]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_$WANT.app/Contents/Developer" >> "$GITHUB_ENV"
+            echo "picked=$WANT"
+            exit 0
+          fi
+          PICK=""
+          for d in /Applications/Xcode*.app; do
+            [ -d "$d" ] || continue
+            V=$(DEVELOPER_DIR="$d/Contents/Developer" xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)
+            echo "$d -> SDK ${V:-none}"
+            MAJOR="${V%%.*}"
+            if [ -n "$V" ] && [ "${MAJOR:-0}" -ge 27 ] 2>/dev/null; then PICK="$d"; break; fi
           done
-          echo "没有找到列出的 Xcode，退回默认版本"
-          echo "picked=default" >> "$GITHUB_OUTPUT"
+          if [ -z "$PICK" ]; then
+            for d in $(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V); do PICK="$d"; done
+          fi
+          echo "picked=$PICK"
+          echo "DEVELOPER_DIR=$PICK/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: 环境信息
         run: |
@@ -57,8 +65,14 @@ jobs:
 
       - name: 安装 XcodeGen
         run: |
+          set -euo pipefail
           if ! command -v xcodegen >/dev/null; then
-            brew install xcodegen
+            curl -sSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+            mkdir -p /tmp/xg && unzip -qo /tmp/xcodegen.zip -d /tmp/xg
+            XG_BIN=$(find /tmp/xg -type f -name xcodegen | head -1)
+            XG_ROOT=$(dirname "$(dirname "$XG_BIN")")
+            sudo cp -R "$XG_ROOT/." /usr/local/
+            sudo chmod +x /usr/local/bin/xcodegen
           fi
           xcodegen version
 
@@ -78,11 +92,11 @@ jobs:
             -archivePath build/CarEdit.xcarchive \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            2>&1 | tee build/build.log | tail -n 40
+            2>&1 | tee build/build.log | tail -n 60
           # 让失败时也能看到错误
           if grep -qE '(^|[^A-Za-z])(error|fatal error):' build/build.log; then
             echo "--- 错误汇总 ---"
-            grep -nE '(^|[^A-Za-z])(error|fatal error):' build/build.log | head -n 40
+            grep -nE '(^|[^A-Za-z])(error|fatal error):' build/build.log | head -n 60
             exit 1
           fi
 
@@ -105,6 +119,10 @@ jobs:
           echo "NAME=$NAME" >> "$GITHUB_ENV"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "SDK=$SDK" >> "$GITHUB_ENV"
+          # 确认 HWX 段进包（缺了引擎会在启动时报 no carrier）
+          echo "--- __HWX sections ---"
+          otool -s __HWX __read build/Payload/CarEdit.app/CarEdit | head -n 3 || true
+          otool -l build/Payload/CarEdit.app/CarEdit | grep -c "__HWX" || true
           shasum -a 256 "build/$NAME"
 
       - name: 上传构建产物
@@ -131,7 +149,7 @@ jobs:
           body: |
             CarEdit ${{ env.VERSION }} — .car 资源目录编辑器
 
-            - 构建：GitHub Actions / Xcode 26 系列
+            - 构建：GitHub Actions / Xcode 27 SDK
             - SDK：${{ env.SDK }}
             - IPA 未使用开发者证书签名（ad-hoc），请用自己的工具重签后安装。
           files: build/*.ipa

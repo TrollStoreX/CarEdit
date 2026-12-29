@@ -14,6 +14,13 @@ struct renditionkeytoken {
     unsigned short value;
 };
 
+struct renditionkeyfmt {
+    unsigned int magic;
+    unsigned int maxCount;
+    unsigned int attributeCount;
+    unsigned int attributes[0];
+};
+
 struct rgbquad {
     unsigned int b:8;
     unsigned int g:8;

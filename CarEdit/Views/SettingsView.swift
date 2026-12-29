@@ -218,7 +218,7 @@ struct SettingsView: View {
     private var licenseCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionTitleRow(title: "开源许可", systemImage: "doc.text")
-            Text("资源目录的解析与写入逻辑基于 Santander 与 SantanderWrappers（MIT License，© Serena）。CoreUI 私有接口声明来自同一 MIT 授权项目。")
+            Text("CarEdit 以 GNU GPL-3.0 授权。\n\n资源目录的解析与写入逻辑基于 Santander 与 SantanderWrappers（MIT License，© Serena）；CoreUI 私有接口声明来自同一 MIT 授权项目。\n\n「已安装 App」的沙盒访问引擎移植自 FilzaJailed27（GPL-3.0）及其内置的 Terminus（GPL-3.0，© The Terminus Team）、libgrabkernel2 与 partial（MIT）。完整许可见 App 内 LICENSE 与 Terminus LICENSE.txt。")
                 .font(.system(size: 11, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(3)

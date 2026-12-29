@@ -5,10 +5,14 @@ iOS 上的 `.car` 资源目录编辑器 —— 从 [Santander](https://github.co
 ## 功能
 
 - 导入 / 导出 `.car` 文件（文件 App、AirDrop、Open in）
+- **已安装 App**：在 iOS 27.0–27.2.1 上开启沙盒访问后，直接列出 `/var/containers/Bundle/Application` 里的 App，浏览并把微信等 App 包内的 `.car` 复制到资料库打开
+- **App 图标快捷替换**：点进 App 直接看到当前亮色 / 深色主屏幕图标，点一下即可选图或自动生成深色版
+- **写回 App 包**：先备份原 `.car` → 开写入窗口 → 改所有权 → 就地覆写 → 还原所有者，支持一键还原
 - 按类型分组浏览全部资源：图片、图标、图片集、颜色、PDF、SVG、原始数据
 - 网格 / 列表两种布局，支持搜索与按类型筛选
 - 大图预览与完整元数据（像素尺寸、缩放、idiom、外观、色域、元素 / 部件、数据大小）
 - **替换图标 / 图片并直接写回 `.car`**
+- **为图标添加 iOS 18「深色 / 着色」外观变体**（choose an image or auto-generate；克隆原 rendition key，仅替换 appearance 槽位并补 APPEARANCEKEYS 行）
 - 导出单张 PNG、整套 PNG 目录，或分享修改后的 `.car`
 - 删除单个资源
 - Liquid Glass：iOS 26 上使用原生 `glassEffect`，iOS 16–25 回退到材质毛玻璃
@@ -17,7 +21,25 @@ iOS 上的 `.car` 资源目录编辑器 —— 从 [Santander](https://github.co
 
 - `.car` 的读写走 iOS 自带的私有框架 `CoreUI`（`CUICatalog`、`CUIMutableCommonAssetStorage`、`CSIGenerator`、`CSIBitmapWrapper`），通过弱链接的 `.tbd` 桩接入，**不需要越狱，也不需要任何 `com.apple.private.*` 权限**。
 - 界面为 SwiftUI；iOS 26 的真机由系统自动套用 Liquid Glass，自定义面板调用 `glassEffect`。
-- 所有文件都留在 App 沙盒内，不联网。
+- 普通文件都留在 App 沙盒内；只有「已安装 App」在用户手动开启后才会走内核引擎读取其它 App 的安装目录。
+
+## 已安装 App（沙盒访问引擎，只读验证版）
+
+从 [FilzaJailed27](https://github.com/34306/FilzaJailed27) 移植了沙盒逃逸部分，裁剪掉了所有 Filza 专属 Hook：
+
+- `Vendor/Terminus/terminus/` —— Terminus 引擎（ANE 内核读写 + kernel patchfinder，仅 iOS 27.0–27.2.1，即 build `24Axxx` / `24Bxxx`）。ANE 载体模板（HWX）通过链接器 `-sectcreate` 嵌进主程序 `__HWX` 段。
+- `Vendor/Terminus/terminus_bridge.*` —— 来自 FilzaJailed27 的桥接层：签发并消费 `/` 与 `/private/var` 的沙盒扩展令牌，同一次开机内缓存复用。
+- `Vendor/Terminus/TerminusController.*` —— CarEdit 自己的 ObjC 包装，供 Swift 调用。
+
+行为：
+
+1. 进入「已安装 App 页」点「开启访问」时才运行引擎；首次需要联网下载对应系统的 kernelcache（约 1–3 分钟）。
+2. 开启后浏览 App 列表；App 页面顶部「App 图标」卡片直接显示亮色 / 深色图标，点图标即可替换（写入的是资料库副本）。
+3. 点「写回 App 包」才会改 App 包里的原文件：`terminus_bundle_window` 开写入窗口 → `terminus_take_ownership` 改所有权 → 就地覆写 → `terminus_set_owner` 还原 → 关窗口；原文件先备份到 `Documents/CarEdit Backups/`，可「还原原文件」。
+4. 写回会破坏 App 的资源签名封印，修改前建议先杀掉目标 App；图标缓存不处理，**重启设备后**才显示新图标。
+5. 引擎每次运行的状态与日志会写入 `Documents/CarEdit Logs/`，页面里可查看、复制、导出（也出现在「文件」App 的 CarEdit 目录）。
+
+注意：内核引擎本身有风险，失败时可查看导出的日志；仅支持上述系统版本，其它系统上「已安装 App」页只显示不支持说明。
 
 ## 构建
 
@@ -30,6 +52,8 @@ xcodebuild -project CarEdit.xcodeproj -scheme CarEdit -configuration Release \
   -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO archive
 ```
 
+Terminus 引擎要求 **iOS 27 SDK**（`vm_statistics64` 的 `_Static_assert`），CI 用带 Xcode 27 的 `xcode-27` 运行器；`macos-26-intel` 的 SDK 26.5 编不过。
+
 推送到 `main` 后 GitHub Actions 会自动编译并发布未签名 IPA（`CarEdit-x.y.z-n.ipa`），用自己的签名工具（AltStore / SideStore / ESign / Sideloadly…）重签安装。
 
 ## 目录
@@ -37,10 +61,87 @@ xcodebuild -project CarEdit.xcodeproj -scheme CarEdit -configuration Release \
 ```
 CarEdit/                 App 源码（SwiftUI）
 Vendor/AssetCatalogKit/  本地 Swift Package：CoreUI 桥接 + .car 读写
+Vendor/Terminus/         沙盒访问引擎（从 FilzaJailed27 移植，GPL-3.0）
 project.yml              XcodeGen 工程描述
 .github/workflows/       云端构建
 ```
 
 ## 许可
 
-本项目代码 MIT。`.car` 解析与写入逻辑改自 Santander / SantanderWrappers（MIT，© Serena），CoreUI 私有接口声明同样来自该 MIT 授权项目。
+CarEdit 以 **GNU GPL-3.0** 授权（见 `LICENSE`）。
+
+- `.car` 解析与写入逻辑改自 Santander / SantanderWrappers（MIT，© Serena），CoreUI 私有接口声明同样来自该 MIT 授权项目。
+- 沙盒访问引擎移植自 [FilzaJailed27](https://github.com/34306/FilzaJailed27)（GPL-3.0）；其内置的 Terminus 为 GPL-3.0（© The Terminus Team，见 `Vendor/Terminus/terminus/LICENSE.txt`），libgrabkernel2 与 partial 为 MIT。
+
+## v1.7.1 修复（已安装 App 图标修改错乱 / 改不动）
+
+- 内部链接 rendition 不再把共享大画布写进每个尺寸槽位，改为槽位尺寸的独立像素 rendition（旧写法会渲染成旧图标套小图）。
+- 图标批量替换按图标家族匹配（AppIcon / AppIcon60x60 / AppIcon_1024…），不再只改 1024 一张；深色变体只克隆基础条目。
+- 同一 App 的 .car 只保留一份工作副本，origin 每次刷新到当前容器路径，避免编辑/写回不是同一份、或写回旧路径。
+- 写回后读回校验字节一致才报成功；所有权未真正转移时明确报错；备份文件名防同秒碰撞。
+- App 包根目录有散装图标 PNG 时在图标卡片里提示（只改 .car 可能不变）。
+
+## v1.7.2（直接修改 + 恢复按钮 + 不自动刷新目录）
+
+- 图标卡片选图点「应用」后直接修改已安装 App：自动备份原始 .car 后写回 App 包并读回校验，不再需要手动点「写回 App 包」（写回失败时该按钮才出现用于重试）。
+- 「恢复原始 car」按钮：恢复的是首次修改前自动备份的原始 .car（不是上一次修改前的中间状态），资料库副本同步恢复。
+- 已安装 App 目录只在首次开启引擎时扫描一次并缓存；进出页面不再刷新，点「重新扫描」或下拉才刷新。单个 App 的 .car 列表同理，右上角按钮手动刷新。
+
+## v1.7.3（系统生成深色图标识别）
+
+- 深色图标来源识别：.car 的 APPEARANCEKEYS 注册了 UIAppearanceDark 且图标家族有对应 appearance 条目，才是 App 自带深色；否则是系统根据亮色图标运行时生成（.car 里没有深色图），卡片标注「系统生成」并显示模拟预览。
+- 点深色图标写入自定义深色可覆盖系统生成；恢复原始 car 后回到系统生成。着色图标同理（ISAppearanceTintable）。
+
+## v1.7.4（借鉴 Facet 的图标处理）
+
+参考 huami1314/Facet（GPL-3.0）真改图标的做法补三点：
+
+- iOS 26 分层液态玻璃图标：检测 iconstack（layout 1019）/ `<icon>_Assets/*` 图层，修改时拍平（删除分层条目）让系统回落到扁平图标，卡片有标注，恢复原始 car 可还原分层。
+- 写回/恢复后调用 IconServices 私有接口失效该 App 的图标渲染缓存，不必等重启才可能看到新图标（仍建议注销/重启确认）。
+- 图标家族有像素条目时跳过内部链接条目（链接会跟随共享像素更新），没有像素条目时才把链接转独立条目；写回落盘加 F_FULLFSYNC。
+
+## v1.7.5（只显示根目录 Assets.car + 目录缓存落盘）
+
+- 已安装 App 只列 .app 根目录下的 Assets.car，子目录/框架/扩展里的 .car 和其他名字的 .car 不再显示；扫描不再递归遍历整个包，速度快很多。
+- 已安装目录缓存持久化到磁盘：只在首次（无缓存时）自动扫描一次，之后进出页面、重启 CarEdit 都直接用缓存，点「重新扫描」/下拉/单 App 刷新按钮才更新。
+
+## v1.7.6（注销桌面立即生效）
+
+- 修改/写回/恢复成功后弹窗可点「注销桌面立即生效」：先失效 IconServices 图标缓存，再 SIGKILL SpringBoard 让其重启重渲染图标，不用重启设备；图标卡片也有常驻「注销桌面」按钮。注销失败（引擎未开启等）会提示重启设备。
+
+## v1.7.7（首次备份登记 + 文件收拢 + 注销诊断）
+
+- 原始 car 备份按 bundleID 登记在 Backups/originals.json：只在首次修改时备份并记录，之后修改不再备份、不覆盖；恢复不产生新备份；App 更新路径变化后仍能按 bundleID 找到并恢复到当前路径。旧版备份会自动收养最早一份登记。
+- 所有文件收进 Documents/CarEdit/（Library/Backups/Exports/Logs），主目录不再散落；旧文件夹首次启动自动迁移。
+- 注销桌面：kill 失败时弹窗显示具体原因（找不到进程/kill errno），并增加 FrontBoardServices exitAndRelaunch 兜底通道。
+
+## v1.7.8（移植 Facet 注销：NeoSpring 兜底）
+
+- 注销桌面按 Facet 的顺序：先失效图标缓存 + SIGKILL SpringBoard；kill 被沙盒拒绝时自动切到 NeoSpring WebKit 注销（移植自 huami1314/Facet，GPL-3.0），全屏黑底进度页，超时显示 kill 失败原因并提示重启。
+
+## v1.7.9（新图标）
+
+- App 图标换成液态玻璃资源包方块（青蓝玻璃盒 + 滑出的图层），含浅色、深色、着色三套变体。
+
+## v1.7.10（已安装列表显示真实图标）
+
+- 已安装 App 列表每行显示该 App 自己的真实图标，直接从其 Assets.car 本地解码（不走 App Store：侧载 App 查不到且分地区），深色模式下 App 自带深色图标时自动显示深色版；解码在后台串行进行并缓存，读不到时回退字母徽章。
+
+## v1.7.11（按 Facet 路径对齐图标生效）
+
+- 用户实测 Facet 替换图标注销后立即生效，CarEdit 出现新图标闪一下又恢复默认。对照 Facet 源码后对齐两处：①改亮色图标时替换 car 内全部图标 rendition（themeElement 85/part 220，非深色外观），含着色条目、备用图标和其他图标名，不再只换主图标家族亮色条目——此前留下的原条目会被 IconServices 回落；深色槽位仍独立，恢复原始 car 可还原备用/着色多样性。②失效图标缓存时按 bundle 与全量两个入口都调用（Facet 同款），不再只调 bundle 入口、全量仅兜底。
+
+## v1.7.12（Facet 式图标可替换检测）
+
+- 对照 Facet 的三道检测补齐提示：列表行对无 Assets.car 的 App 标注「无 Assets.car · 图标不可改」；图标卡片检测不到 car 内图标条目时明确提示图标多半是散装 PNG、改 car 无法替换（不提供应用入口）；卡片新增检测行，显示 car 内图标条目总数与深色/着色/备用分布，改前就知道替换范围。分层图标与散装 PNG 警告此前已有。
+
+## v1.8.2（回退原 UI + 检测结论前置）
+
+- 按用户要求回退 v1.8.0/v1.8.1 的底部液态菜单，恢复原 UI：资源目录首页 + 右上角设置齿轮（关于与诊断）。其余修复（全条目替换、缓存双失效、检测、列表真实图标、新 App 图标）全部保留。
+- 图标卡片新增检测结论横幅，放在图标瓷砖上方：散装 PNG 时橙色提示「图标更换可能无效」，分层图标提示拍平可能不完全生效，正常时绿色显示可替换与条目分布；car 内无图标条目时仍明确提示不可替换。
+
+## v1.8.3（图标替换有效性检测：改前 + 改后）
+
+- 改前检测：无可替换像素/链接图标条目时横幅红色提示「重编 Assets.car 失败，没有可替换的图标 rendition」；主图标名在 car 内无条目、散装 PNG、分层图标分别橙色提示可能无效；正常时绿色显示可替换像素条目数与深色/着色/备用分布，自带深色时注明改亮色不影响深色模式。
+- 替换入口去掉假成功兜底：没有非深色图标条目时直接报错「重编 Assets.car 失败：没有可替换的图标 rendition」，与 Facet 同款文案。
+- 改后验证：写回成功后直接读回 App 包内 car 的图标，与所选新图做像素差异比对，弹窗显示「已确认是新图 ✓」或「与新图不一致，替换可能无效」及差异百分比。

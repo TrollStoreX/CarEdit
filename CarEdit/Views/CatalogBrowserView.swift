@@ -9,6 +9,7 @@ struct RenditionSelection: Identifiable {
 
 struct CatalogBrowserView: View {
     let document: CarDocument
+    @EnvironmentObject private var library: LibraryStore
 
     @State private var catalog: AssetCatalog?
     @State private var sections: [CatalogSection] = []
@@ -22,6 +23,9 @@ struct CatalogBrowserView: View {
     @State private var needsReload = false
     @State private var isExporting = false
     @State private var toast: String?
+    @State private var confirmWriteBack = false
+    @State private var isWritingBack = false
+    @State private var writeAlert: String?
 
     // Long-press scrubber: the native indicator is visual only in SwiftUI.
     @State private var isScrubbing = false
@@ -68,7 +72,59 @@ struct CatalogBrowserView: View {
             }
         }
         .toast($toast)
+        .confirmationDialog("写回 App 包？", isPresented: $confirmWriteBack, titleVisibility: .visible) {
+            Button("写回 App 包") { writeBackToApp() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会用这份资料库副本替换 App 包里的原 .car，并破坏它的资源签名；原文件会先备份，可在「已安装 App」页的图标卡片里用「恢复原始 car」恢复。写回后需要重启设备生效。")
+        }
+        .alert("写回 App 包", isPresented: Binding(
+            get: { writeAlert != nil },
+            set: { if !$0 { writeAlert = nil } }
+        )) {
+            Button("好", role: .cancel) { writeAlert = nil }
+        } message: {
+            Text(writeAlert ?? "")
+        }
+        .overlay {
+            if isWritingBack { writingBackOverlay }
+        }
         .onAppear { if catalog == nil { load() } }
+    }
+
+    private var writingBackOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.45).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView().tint(Theme.textSecondary)
+                Text("正在写回 App 包…\n请保持 CarEdit 在前台")
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(2)
+            }
+            .padding(26)
+            .glassPanel(cornerRadius: 22)
+        }
+    }
+
+    private func writeBackToApp() {
+        guard let origin = library.origin(for: document) else { return }
+        isWritingBack = true
+        AppBundleWriter.shared.writeBack(libraryFile: document.url, origin: origin) { result in
+            Task { @MainActor in
+                isWritingBack = false
+                switch result {
+                case .success(let write):
+                    library.markWrittenBack(document.url)
+                    IconCache.invalidate(bundleID: origin.bundleID)
+                    AppIconImageProvider.invalidate(bundleID: origin.bundleID)
+                    writeAlert = "已写回 \(origin.appName) 的 App 包。\n原文件已备份：\(write.backup.fileName)\n\n重启设备后生效。"
+                case .failure(let error):
+                    writeAlert = "写回失败：\(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     // MARK: Content
@@ -625,6 +681,14 @@ struct CatalogBrowserView: View {
                     load()
                 } label: {
                     Label("重新读取", systemImage: "arrow.clockwise")
+                }
+                if library.origin(for: document) != nil {
+                    Divider()
+                    Button {
+                        confirmWriteBack = true
+                    } label: {
+                        Label("写回 App 包…", systemImage: "square.and.arrow.up.on.square")
+                    }
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")

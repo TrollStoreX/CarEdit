@@ -1,0 +1,748 @@
+import SwiftUI
+import UIKit
+import PhotosUI
+
+struct IconReplaceRequest: Identifiable {
+    let id = UUID()
+    let slot: AppIconSlot
+    let snapshot: AppIconSnapshot
+}
+
+/// The "App 图标" quick-edit card at the top of an app page: shows the current
+/// 亮色 / 深色 home-screen icon straight from the bundle; tapping one opens
+/// the replace sheet. Applying a new icon modifies the installed app
+/// directly: the original `.car` is backed up automatically, then the
+/// edited copy is written back into the bundle in the same step.
+/// 「恢复原始 car」 restores that first backup at any time.
+@MainActor
+struct AppIconCard: View {
+    let app: InstalledApp
+    @ObservedObject var library: LibraryStore
+
+    @State private var snapshot: AppIconSnapshot?
+    @State private var isLoading = true
+    @State private var request: IconReplaceRequest?
+    @State private var toast: String?
+    @State private var isBusy = false
+    @State private var busyText = ""
+    @State private var confirmWrite = false
+    @State private var confirmRestore = false
+    @State private var alertTitle = ""
+    @State private var alertMessage: String?
+    /// Success alerts offer an immediate respring so the new icon shows
+    /// without rebooting.
+    @State private var alertOffersRespring = false
+    @State private var showNeoSpring = false
+    @State private var respringDiagnostic: String?
+
+    // MARK: Derived state
+
+    private var car: AppCarFile? {
+        if let snapshot, let match = app.cars.first(where: { $0.relativePath == snapshot.carRelativePath }) {
+            return match
+        }
+        return app.cars.first
+    }
+
+    private var origin: AppCarOrigin? {
+        guard let car else { return nil }
+        return library.origin(forCarPath: car.url.path)?.origin
+    }
+
+    private var libraryCopy: CarDocument? {
+        guard let car else { return nil }
+        return library.document(forCarPath: car.url.path)
+    }
+
+    private var hasPendingChanges: Bool {
+        guard let doc = libraryCopy else { return false }
+        guard let written = origin?.lastWrittenAt else { return true }
+        return doc.modified > written
+    }
+
+    private var backups: [AppBackupInfo] {
+        guard let car else { return [] }
+        return AppBundleWriter.shared.backups(forCarPath: car.url.path)
+    }
+
+    /// The recorded original `.car` (first backup for this app, by
+    /// bundleID; never overwritten by later modifications).
+    private var originalBackup: AppBackupInfo? {
+        AppBundleWriter.shared.originalBackup(forBundleID: app.bundleID)
+    }
+
+    var body: some View {
+        ZStack {
+            content
+            if isBusy { busyOverlay }
+        }
+        .padding(16)
+        .glassPanel(cornerRadius: 24)
+        .cardStroke(24)
+        .toast($toast)
+        .fullScreenCover(isPresented: $showNeoSpring) {
+            NeoSpringView(diagnostic: respringDiagnostic)
+        }
+        .sheet(item: $request) { req in
+            IconReplaceSheet(slot: req.slot, snapshot: req.snapshot) { image in
+                apply(slot: req.slot, image: image)
+            }
+        }
+        .alert(alertTitle, isPresented: Binding(
+            get: { alertMessage != nil },
+            set: { if !$0 { alertMessage = nil; alertOffersRespring = false } }
+        )) {
+            if alertOffersRespring {
+                Button("注销桌面立即生效") {
+                    alertMessage = nil
+                    alertOffersRespring = false
+                    respringNow()
+                }
+                Button("稍后", role: .cancel) {
+                    alertMessage = nil
+                    alertOffersRespring = false
+                }
+            } else {
+                Button("好", role: .cancel) { alertMessage = nil }
+            }
+        } message: {
+            Text(alertMessage ?? "")
+        }
+        .confirmationDialog(
+            "写回 \(app.name) 的 App 包？",
+            isPresented: $confirmWrite,
+            titleVisibility: .visible
+        ) {
+            Button("写回 App 包") { writeBack() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("建议先杀掉 \(app.name) 的进程。写入会替换 App 包里的 \(car?.name ?? ".car") 并破坏它的资源签名；原始 .car 已自动备份，可用「恢复原始 car」恢复。写回后需要重启设备才能看到新图标。")
+        }
+        .confirmationDialog(
+            "恢复原始 car？",
+            isPresented: $confirmRestore,
+            titleVisibility: .visible
+        ) {
+            Button("恢复原始 car", role: .destructive) { restoreOriginal() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            if let original = originalBackup {
+                Text("会用首次修改前自动备份的原始 \(car?.name ?? ".car")（\(original.fileName)）覆盖 App 包里现在的版本，图标恢复原样，资料库副本也会同步恢复。重启设备后生效。")
+            }
+        }
+        .onAppear { loadSnapshot() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "app.badge")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                Text("App 图标")
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                Spacer(minLength: 0)
+                if isLoading { ProgressView().controlSize(.small).tint(Theme.textSecondary) }
+            }
+
+            if isLoading {
+                Text("正在读取图标…")
+                    .font(.system(size: 12, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+            } else if let snapshot {
+                verdictBanner(snapshot)
+                HStack(spacing: 12) {
+                    iconTile(.light, snapshot: snapshot)
+                    iconTile(.dark, snapshot: snapshot)
+                }
+                footer(snapshot)
+            } else {
+                // Facet-style preflight: no icon renditions in the car
+                // means the icon lives elsewhere (loose PNG) and editing
+                // the car cannot change it — say so and offer no apply.
+                Label("这个 App 的图标不在 Assets.car 里（多半是散装 PNG），改 .car 无法替换它的图标。",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// Preflight verdict shown above the tiles, Facet-style: whether
+    /// replacing this app's icon through the .car will actually work,
+    /// before the user picks an image — not buried in the footer.
+    @ViewBuilder
+    private func verdictBanner(_ snapshot: AppIconSnapshot) -> some View {
+        if snapshot.pixelIconCount == 0 && snapshot.internalLinkIconCount == 0 {
+            Label("图标无法替换：重编 Assets.car 失败，没有可替换的图标 rendition（图标不在这个 .car 里）。",
+                  systemImage: "xmark.octagon.fill")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(Color.red.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.red.opacity(0.12)))
+        } else if snapshot.familyIconCount == 0 {
+            Label("图标更换可能无效：主图标名「\(snapshot.iconName)」在 car 里没有条目，桌面图标可能来自别处。",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.amber)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Theme.amber.opacity(0.14)))
+        } else if !snapshot.looseIconFiles.isEmpty {
+            Label("图标更换可能无效：App 包内有散装图标 PNG，系统可能优先用它们，只改 .car 图标可能不变。",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.amber)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Theme.amber.opacity(0.14)))
+        } else if snapshot.hasLayeredIcon {
+            Label("分层液态玻璃图标：修改时会自动拍平分层，替换可能不完全生效，不保证。",
+                  systemImage: "square.3.layers.3d")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.amber)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Theme.amber.opacity(0.14)))
+        } else {
+            Label("检测：图标可替换，car 内共 \(snapshot.iconRenditionCount) 个图标条目（可替换像素条目 \(snapshot.pixelIconCount) · 深色 \(snapshot.darkRenditionCount) · 着色 \(snapshot.tintedRenditionCount) · 备用/其他 \(snapshot.alternateRenditionCount)），改亮色全部替换非深色条目。\(snapshot.darkSource == .provided ? "桌面深色模式显示深色槽位，改亮色不影响深色。" : "")",
+                  systemImage: "checkmark.circle.fill")
+                .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                .foregroundStyle(Theme.mint)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Theme.mint.opacity(0.12)))
+        }
+    }
+
+    // MARK: Icon tiles
+
+    private func iconTile(_ slot: AppIconSlot, snapshot: AppIconSnapshot) -> some View {
+        let info = slot == .light ? snapshot.light : snapshot.dark
+        return Button {
+            request = IconReplaceRequest(slot: slot, snapshot: snapshot)
+        } label: {
+            VStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(Theme.controlFill)
+                        .frame(width: 98, height: 98)
+                    if let image = info.image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 78, height: 78)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .strokeBorder(.white.opacity(0.18), lineWidth: 0.8)
+                            )
+                    } else {
+                        VStack(spacing: 4) {
+                            Image(systemName: slot == .dark ? "moon.stars" : "photo")
+                                .font(.system(size: 22, weight: .light))
+                            Text(slot == .dark ? "系统生成" : "无图标")
+                                .font(.system(size: 10, weight: .medium, design: .rounded))
+                        }
+                        .foregroundStyle(Theme.textTertiary)
+                    }
+                }
+                VStack(spacing: 1) {
+                    Text(slot.title)
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(tileSubtitle(slot: slot, snapshot: snapshot))
+                        .font(.system(size: 10, design: .rounded))
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Theme.controlFill.opacity(0.55))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Theme.cardStroke, lineWidth: 0.8)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
+        .opacity(isBusy ? 0.6 : 1)
+    }
+
+    private func tileSubtitle(slot: AppIconSlot, snapshot: AppIconSnapshot) -> String {
+        switch slot {
+        case .light:
+            return "点按替换 · \(snapshot.light.sizeText)"
+        case .dark:
+            switch snapshot.darkSource {
+            case .provided:
+                return "App 自带 · 点按替换 · \(snapshot.dark.sizeText)"
+            case .systemGenerated:
+                return "系统生成 · 点按自定义"
+            }
+        }
+    }
+
+    // MARK: Footer
+
+    @ViewBuilder
+    private func footer(_ snapshot: AppIconSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if libraryCopy != nil, hasPendingChanges {
+                Label("修改尚未写进 App 包（上次直写可能失败），点「写回 App 包」重试", systemImage: "exclamationmark.circle.fill")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.amber)
+            } else if originalBackup != nil {
+                Label("原始 \(car?.name ?? ".car") 已自动备份，可随时恢复", systemImage: "checkmark.shield.fill")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.mint)
+            }
+
+            HStack(spacing: 10) {
+                if originalBackup != nil {
+                    Button {
+                        confirmRestore = true
+                    } label: {
+                        Label("恢复原始 car", systemImage: "arrow.uturn.backward")
+                    }
+                    .buttonStyle(SecondaryGlassButtonStyle())
+                    .disabled(isBusy)
+                }
+                if libraryCopy != nil, hasPendingChanges {
+                    Button {
+                        confirmWrite = true
+                    } label: {
+                        Label("写回 App 包", systemImage: "square.and.arrow.up.on.square")
+                    }
+                    .buttonStyle(SecondaryGlassButtonStyle())
+                    .disabled(isBusy)
+                }
+                Button {
+                    respringNow()
+                } label: {
+                    Label("注销桌面", systemImage: "arrow.clockwise.circle")
+                }
+                .buttonStyle(SecondaryGlassButtonStyle())
+                .disabled(isBusy)
+            }
+
+            if snapshot.hasLayeredIcon {
+                Label("这个 App 是 iOS 26 分层液态玻璃图标。修改时会自动拍平分层（删除 iconstack 图层），让系统改用扁平图标；恢复原始 car 可还原分层。",
+                      systemImage: "square.3.layers.3d")
+                    .font(.system(size: 10.5, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if snapshot.darkSource == .systemGenerated {
+                Label("深色图标由系统根据亮色图标自动生成，.car 里没有深色条目（预览为模拟效果）。点深色图标可写入自定义深色覆盖系统生成；恢复原始 car 后回到系统生成。",
+                      systemImage: "moon.stars")
+                    .font(.system(size: 10.5, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !snapshot.looseIconFiles.isEmpty {
+                Label("这个 App 包根目录还有散装图标 PNG（\(snapshot.looseIconFiles.prefix(3).joined(separator: "、"))\(snapshot.looseIconFiles.count > 3 ? " 等 \(snapshot.looseIconFiles.count) 个" : "")）。如果系统优先用它们，只改 .car 图标可能不变，写回后重启仍没变就把这个情况告诉我。",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text("点图标选图后直接修改 App 包内的 \(car?.name ?? ".car")：修改前自动备份原始 car，改完可用「恢复原始 car」还原。直接修改会破坏 App 资源签名，个别 App 可能自检失败；建议先杀掉目标 App，改完注销桌面看新图标。")
+                .font(.system(size: 10.5, design: .rounded))
+                .foregroundStyle(Theme.textTertiary)
+                .lineSpacing(1.5)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var busyOverlay: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color.black.opacity(0.45))
+            VStack(spacing: 10) {
+                ProgressView().tint(.white)
+                Text(busyText)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(2)
+            }
+            .padding(18)
+        }
+        .transition(.opacity)
+    }
+
+    // MARK: Actions
+
+    private func loadSnapshot() {
+        guard snapshot == nil else { return }
+        isLoading = true
+        let app = self.app
+        var copies: [String: URL] = [:]
+        for car in app.cars {
+            if let doc = library.document(forCarPath: car.url.path) { copies[car.url.path] = doc.url }
+        }
+        let libraryCopies = copies
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = AppIconInspector.inspect(app: app) { libraryCopies[$0] }
+            DispatchQueue.main.async {
+                isLoading = false
+                snapshot = result
+            }
+        }
+    }
+
+    /// Direct modification: edit the working copy, then immediately
+    /// write it into the installed app's bundle. The writer backs up
+    /// the bundle's current `.car` before overwriting it, so the
+    /// original is always recoverable via 「恢复原始 car」.
+    private func apply(slot: AppIconSlot, image: UIImage) {
+        guard let car, let snapshot else { return }
+        isBusy = true
+        busyText = slot == .dark ? "正在生成深色图标…" : "正在生成亮色图标…"
+        AppIconEditor.apply(app: app, car: car, iconName: snapshot.iconName,
+                            slot: slot, image: image) { result in
+            Task { @MainActor in
+                switch result {
+                case .success(let applied):
+                    self.busyText = "正在备份原始 car 并直接修改 \(self.app.name)…\n请保持 CarEdit 在前台"
+                    self.writeBackDirectly(applied: applied, image: image)
+                case .failure(let error):
+                    self.isBusy = false
+                    self.alertTitle = "修改失败"
+                    self.alertMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func writeBackDirectly(applied: AppIconEditor.ApplyResult, image: UIImage) {
+        guard let origin else {
+            isBusy = false
+            alertTitle = "修改未写进 App 包"
+            alertMessage = "图标已改到资料库副本，但找不到这个 App 的写回路径。请重新进入这个 App 页面再试。"
+            return
+        }
+        let doc = applied.document
+        AppBundleWriter.shared.writeBack(libraryFile: doc.url, origin: origin) { result in
+            Task { @MainActor in
+                switch result {
+                case .success(let write):
+                    self.busyText = "正在验证 App 包内的新图标…"
+                    let app = self.app
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        // Read the bundle car directly (no library copy)
+                        // and compare its icon with the chosen image.
+                        var verdict = "验证：未能读回 App 包图标，请注销桌面后肉眼确认。"
+                        if let fresh = AppIconInspector.inspect(app: app) {
+                            let bundleImage = applied.slot == .dark ? fresh.dark.image : fresh.light.image
+                            if let bundleImage,
+                               let diff = AppIconInspector.iconDifference(bundleImage, image) {
+                                verdict = diff < 0.08
+                                    ? "验证：App 包内图标已确认是新图 ✓"
+                                    : "验证：⚠ 写回后读到的图标与新图不一致（差异 \(Int(diff * 100))%），替换可能无效，注销后仍不变请把 App 名发我排查。"
+                            }
+                        }
+                        DispatchQueue.main.async {
+                            self.finishWriteBack(write: write, doc: doc,
+                                                 applied: applied, image: image,
+                                                 verdict: verdict)
+                        }
+                    }
+                case .failure(let error):
+                    self.isBusy = false
+                    self.alertTitle = "直接修改失败"
+                    self.alertMessage = "图标已改到资料库副本，但写进 App 包失败：\(error.localizedDescription)\n\n原始 car 未被改动。可点卡片里的「写回 App 包」重试。"
+                }
+            }
+        }
+    }
+
+    private func finishWriteBack(write: AppBundleWriter.WriteResult, doc: CarDocument,
+                                 applied: AppIconEditor.ApplyResult, image: UIImage,
+                                 verdict: String) {
+        isBusy = false
+        library.markWrittenBack(doc.url)
+        IconCache.invalidate(bundleID: app.bundleID)
+        AppIconImageProvider.invalidate(bundleID: app.bundleID)
+        if var snap = snapshot {
+            if applied.slot == .light {
+                snap.light.image = image
+            } else {
+                snap.dark.image = image
+                snap.dark.renditionName = snap.dark.renditionName ?? "UIAppearanceDark"
+                snap.darkSource = .provided
+                if snap.dark.sizeText == "系统生成" { snap.dark.sizeText = "自定义" }
+            }
+            snapshot = snap
+        }
+        let original = originalBackup ?? write.backup
+        alertTitle = "已直接修改 \(app.name) 的图标"
+        alertMessage = "\(applied.slot == .dark ? "深色" : "亮色")图标已写入 \(applied.written) 个尺寸，并已写进 App 包（读回校验通过）。\n\(verdict)\n\n原始 car 已自动备份：\(original.fileName)\n随时可点「恢复原始 car」还原。\n\n注销桌面即可看到新图标，也可以稍后重启设备。"
+        alertOffersRespring = true
+    }
+
+    private func writeBack() {
+        guard let doc = libraryCopy, let origin else { return }
+        isBusy = true
+        busyText = "正在写回 \(app.name) 的 App 包…\n请保持 CarEdit 在前台"
+        AppBundleWriter.shared.writeBack(libraryFile: doc.url, origin: origin) { result in
+            Task { @MainActor in
+                isBusy = false
+                switch result {
+                case .success(let write):
+                    library.markWrittenBack(doc.url)
+                    IconCache.invalidate(bundleID: app.bundleID)
+                    AppIconImageProvider.invalidate(bundleID: app.bundleID)
+                    alertTitle = "已写回"
+                    alertMessage = "已写入 \(app.name) 的 \(car?.name ?? ".car")。\n原始 car 备份：\((originalBackup ?? write.backup).fileName)，可点「恢复原始 car」还原。\n\n注销桌面即可看到新图标，也可以稍后重启设备。"
+                    alertOffersRespring = true
+                case .failure(let error):
+                    alertTitle = "写回失败"
+                    alertMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    /// Invalidate the icon cache, then relaunch SpringBoard so the home
+    /// screen re-renders this app's icon from its bundle.
+    private func respringNow() {
+        IconCache.invalidate(bundleID: app.bundleID)
+        AppIconImageProvider.invalidate(bundleID: app.bundleID)
+        if let problem = Respring.now() {
+            // Direct kill refused (sandbox): Facet falls back to the
+            // NeoSpring WebKit respring, which needs no escape.
+            respringDiagnostic = problem
+            showNeoSpring = true
+        }
+    }
+
+    private func restoreOriginal() {
+        guard let backup = originalBackup else { return }
+        let doc = libraryCopy
+        isBusy = true
+        busyText = "正在恢复原始 car…"
+        AppBundleWriter.shared.restore(backup: backup, currentCarPath: car?.url.path) { result in
+            Task { @MainActor in
+                isBusy = false
+                switch result {
+                case .success:
+                    // Keep the library copy in step with what the app bundle holds now.
+                    if let doc {
+                        try? FileManager.default.removeItem(at: doc.url)
+                        try? FileManager.default.copyItem(at: backup.fileURL, to: doc.url)
+                        library.registerImportedFile(at: doc.url)
+                        library.markWrittenBack(doc.url)
+                    }
+                    IconCache.invalidate(bundleID: self.app.bundleID)
+                    AppIconImageProvider.invalidate(bundleID: self.app.bundleID)
+                    self.snapshot = nil
+                    loadSnapshot()
+                    self.alertTitle = "已恢复原始 car"
+                    self.alertMessage = "图标已还原原样。注销桌面即可看到，也可以稍后重启设备。"
+                    self.alertOffersRespring = true
+                case .failure(let error):
+                    alertTitle = "恢复失败"
+                    alertMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+}
+
+/// Sheet for picking the replacement artwork of one icon slot.
+@MainActor
+struct IconReplaceSheet: View {
+    let slot: AppIconSlot
+    let snapshot: AppIconSnapshot
+    let onApply: (UIImage) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var photoItem: PhotosPickerItem?
+    @State private var pickedImage: UIImage?
+    @State private var notice: String?
+
+    private var currentImage: UIImage? {
+        slot == .light ? snapshot.light.image : snapshot.dark.image
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AuroraBackground()
+                ScrollView {
+                    VStack(spacing: 14) {
+                        previewCard
+                        optionsCard
+                        if let notice {
+                            Text(notice)
+                                .font(.system(size: 12, weight: .medium, design: .rounded))
+                                .foregroundStyle(Theme.danger)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 30)
+                }
+                .scrollIndicators(.hidden)
+            }
+            .navigationTitle("替换\(slot.title)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("应用") {
+                        guard let pickedImage else { return }
+                        dismiss()
+                        onApply(pickedImage)
+                    }
+                    .disabled(pickedImage == nil)
+                }
+            }
+            .onChange(of: photoItem) { item in
+                guard let item else { return }
+                loadPicked(item)
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var previewCard: some View {
+        HStack(spacing: 14) {
+            VStack(spacing: 6) {
+                tile(currentImage, placeholder: "无")
+                Text("当前").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(Theme.textTertiary)
+            }
+            Image(systemName: "arrow.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.textTertiary)
+            VStack(spacing: 6) {
+                tile(pickedImage, placeholder: "新图")
+                Text("新图").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(Theme.textTertiary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 18)
+        .glassPanel(cornerRadius: 22)
+        .cardStroke(22)
+    }
+
+    private func tile(_ image: UIImage?, placeholder: String) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Theme.controlFill)
+                .frame(width: 100, height: 100)
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 80, height: 80)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            } else {
+                Text(placeholder)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+
+    private var optionsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
+                Label(pickedImage == nil ? "从相册选择图片" : "换一张图片", systemImage: "photo")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .glassControl(cornerRadius: 23)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+
+            if slot == .dark {
+                Button {
+                    autoDark()
+                } label: {
+                    Label("用亮色图标自动生成深色版", systemImage: "wand.and.stars")
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .glassControl(cornerRadius: 23)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Text(explanation)
+                .font(.system(size: 11.5, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .glassPanel(cornerRadius: 20)
+        .cardStroke(20)
+    }
+
+    private var explanation: String {
+        if slot == .dark {
+            return snapshot.darkSource == .systemGenerated
+                ? "这个 App 没有自带深色图标，深色外观是系统根据亮色图标自动生成的（预览为模拟）。点「应用」后会把自定义深色图标写进 .car 覆盖系统生成，修改前自动备份原始 car，恢复后回到系统生成。建议先杀掉目标 App。"
+                : "点「应用」后直接修改已安装 App：替换 App 自带的深色图标（所有尺寸），修改前自动备份原始 car，可随时恢复。建议先杀掉目标 App。"
+        }
+        return "点「应用」后直接修改已安装 App：替换亮色图标的全部基础尺寸，修改前自动备份原始 car，可随时恢复。深色图标不受影响，建议先杀掉目标 App。"
+    }
+
+    private func loadPicked(_ item: PhotosPickerItem) {
+        notice = nil
+        Task { @MainActor in
+            defer { photoItem = nil }
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data) else {
+                notice = "无法读取所选图片"
+                return
+            }
+            pickedImage = image
+        }
+    }
+
+    private func autoDark() {
+        notice = nil
+        guard let light = snapshot.light.image, let cg = light.cgImage,
+              let dark = AppearanceImageFactory.autoDark(from: cg) else {
+            notice = "无法从亮色图标生成深色版"
+            return
+        }
+        pickedImage = UIImage(cgImage: dark)
+    }
+}

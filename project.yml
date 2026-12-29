@@ -26,6 +26,16 @@ targets:
       - path: CarEdit
         excludes:
           - "Info.plist"
+      - path: Vendor/Terminus
+        excludes:
+          # The HWX templates are linked into the binary (segment __HWX via
+          # -sectcreate below), they are not bundle resources.
+          - "terminus/resources"
+          - "terminus/LICENSE.txt"
+      - path: LICENSE
+        buildPhase: resources
+      - path: Vendor/Terminus/terminus/LICENSE.txt
+        buildPhase: resources
     dependencies:
       - package: AssetCatalogKit
         product: AssetCatalogKit
@@ -34,8 +44,8 @@ targets:
         INFOPLIST_FILE: CarEdit/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.trollstorex.caredit
         PRODUCT_NAME: CarEdit
-        MARKETING_VERSION: "1.4.0"
-        CURRENT_PROJECT_VERSION: "7"
+        MARKETING_VERSION: "1.8.3"
+        CURRENT_PROJECT_VERSION: "26"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -44,6 +54,41 @@ targets:
         CODE_SIGN_IDENTITY: ""
         SWIFT_STRICT_CONCURRENCY: minimal
         ENABLE_MODULE_VERIFIER: NO
+
+        # Terminus (Vendor/Terminus): Objective-C engine, ARC.
+        CLANG_ENABLE_OBJC_ARC: YES
+        SWIFT_OBJC_BRIDGING_HEADER: CarEdit/CarEdit-Bridging-Header.h
+        GCC_PREPROCESSOR_DEFINITIONS:
+          - "$(inherited)"
+          - "grab_kernelcache=terminus_grab_kernelcache"
+        HEADER_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/Vendor/Terminus"
+          - "$(SRCROOT)/Vendor/Terminus/terminus/krw"
+          - "$(SRCROOT)/Vendor/Terminus/terminus/kaslr"
+          - "$(SRCROOT)/Vendor/Terminus/terminus/kpf"
+          - "$(SRCROOT)/Vendor/Terminus/terminus/third_party/libgrabkernel2/include"
+          - "$(SRCROOT)/Vendor/Terminus/terminus/third_party/partial/include"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lcompression"
+          - "-lz"
+          - "-lsandbox"
+          - "-framework"
+          - "IOSurface"
+          # ANE carriers embedded in the binary: __HWX,__<name>
+          - "-Wl,-sectcreate,__HWX,__read,$(SRCROOT)/Vendor/Terminus/terminus/resources/read_template.hwx"
+          - "-Wl,-sectcreate,__HWX,__read_h12,$(SRCROOT)/Vendor/Terminus/terminus/resources/read_h12_template.hwx"
+          - "-Wl,-sectcreate,__HWX,__read_h13,$(SRCROOT)/Vendor/Terminus/terminus/resources/read_h13_template.hwx"
+          - "-Wl,-sectcreate,__HWX,__read_s6,$(SRCROOT)/Vendor/Terminus/terminus/resources/read_s6_template.hwx"
+          - "-Wl,-sectcreate,__HWX,__read_s9,$(SRCROOT)/Vendor/Terminus/terminus/resources/read_s9_template.hwx"
+          - "-Wl,-sectcreate,__HWX,__write_max,$(SRCROOT)/Vendor/Terminus/terminus/resources/write_max_template.hwx"
+          - "-Wl,-sectcreate,__HWX,__write_exact6,$(SRCROOT)/Vendor/Terminus/terminus/resources/write_exact6_template.hwx"
+          - "-Wl,-sectcreate,__HWX,__zero,$(SRCROOT)/Vendor/Terminus/terminus/resources/zero_template.hwx"
+          - "-Wl,-sectcreate,__HWX,__zero_h12,$(SRCROOT)/Vendor/Terminus/terminus/resources/zero_h12_template.hwx"
+          - "-Wl,-sectcreate,__HWX,__zero_h18,$(SRCROOT)/Vendor/Terminus/terminus/resources/zero_h18_template.hwx"
+          - "-Wl,-sectcreate,__HWX,__zero_s6,$(SRCROOT)/Vendor/Terminus/terminus/resources/zero_s6_template.hwx"
+          - "-Wl,-sectcreate,__HWX,__zero_s9,$(SRCROOT)/Vendor/Terminus/terminus/resources/zero_s9_template.hwx"
 
 schemes:
   CarEdit:

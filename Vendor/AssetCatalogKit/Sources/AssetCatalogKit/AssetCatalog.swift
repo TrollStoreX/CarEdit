@@ -65,6 +65,12 @@ public enum AssetCatalogError: LocalizedError {
     case itemNotFoundInStorage
     case failedToBuildRendition(String)
     case failedToEncodeImage(String)
+    /// The .car's KEYFORMAT has no appearance slot, so appearance variants cannot exist in it.
+    case appearanceSlotUnavailable(String)
+    /// The CoreUI runtime on this device has no APPEARANCEKEYS setter.
+    case appearanceRegistrationUnavailable
+    /// The rendition cannot carry an appearance variant (not an image / icon).
+    case notAnImageRendition
 
     public var errorDescription: String? {
         switch self {
@@ -82,6 +88,12 @@ public enum AssetCatalogError: LocalizedError {
             return "生成资源失败：\(detail)"
         case .failedToEncodeImage(let detail):
             return "图片编码失败：\(detail)"
+        case .appearanceSlotUnavailable(let detail):
+            return "无法写入外观槽位（\(detail)）"
+        case .appearanceRegistrationUnavailable:
+            return "当前系统 CoreUI 不支持写入 APPEARANCEKEYS"
+        case .notAnImageRendition:
+            return "只有图片 / 图标资源可以添加外观变体"
         }
     }
 }
@@ -100,6 +112,10 @@ public final class Rendition {
     let namedLookup: CUINamedLookup
     public let type: RenditionType
     public let name: String
+    /// The asset name this rendition is stored under (for an AppIcon family this is
+    /// "AppIcon" for every size / idiom / appearance variant, while `name` may be the
+    /// per-file rendition name such as "AppIcon60x60@2x.png").
+    public var assetName: String { namedLookup.name }
     public let identity: String
     /// The .car this rendition was read from (set while loading a catalog).
     public internal(set) var catalogFileURL: URL?
@@ -218,9 +234,30 @@ public final class Rendition {
         RenditionIdiom(namedLookup.key)?.description ?? "通用"
     }
 
+    /// Identifies the icon "slot" a rendition occupies — asset name + element / part /
+    /// scale / idiom / subtype / dimensions — but not its appearance, so an appearance
+    /// variant can be matched back to the exact size / idiom it belongs to.
+    public var slotSignature: String {
+        let key = namedLookup.key
+        return [
+            assetName,
+            String(key.themeElement),
+            String(key.themePart),
+            String(key.themeScale),
+            String(key.themeIdiom),
+            String(key.themeSubtype),
+            String(key.themeDimension1),
+            String(key.themeDimension2),
+            String(Int(cuiRend.scale() * 100))
+        ].joined(separator: "|")
+    }
+
     public var appearance: String {
         RenditionAppearance(namedLookup.key)?.description ?? "任意"
     }
+
+    /// Raw numeric appearance slot of the rendition key (0 = Any, 1 = Dark, …).
+    public var appearanceID: Int { Int(namedLookup.key.themeAppearance) }
 
     public var gamut: String {
         guard let g = RenditionGamut(namedLookup.key) else { return "sRGB" }
@@ -231,6 +268,10 @@ public final class Rendition {
     public var part: Int { Int(namedLookup.key.themePart) }
 
     public var isEditable: Bool { type.isEditable }
+
+    /// Internal-link renditions point at a shared canvas instead of
+    /// carrying their own pixels.
+    public var isInternalLink: Bool { cuiRend.isInternalLink() }
 
     public var representation: Representation? { Representation(self) }
 
@@ -496,6 +537,141 @@ public extension AssetCatalog {
         }
     }
 
+    /// Replaces every base (non-appearance) pixel rendition of `rendition`'s icon
+    /// asset — same asset name, type icon, part 220, no dark / tinted override —
+    /// with `newImage`, writing the catalog once. Returns how many renditions
+    /// were rewritten. Used for the home-screen "亮色" icon, which iOS renders
+    /// from the 1024 store entries.
+    @discardableResult
+    func replaceBaseIcon(of rendition: Rendition, iconName: String? = nil, image newImage: CGImage,
+                         at destinationURL: URL) throws -> Int {
+        let registry = registeredAppearances
+        let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 1 : -1)
+        // Facet-aligned scope (verified on device by the user): every icon
+        // rendition (themeElement 85 / part 220) that is not the dark
+        // variant gets the new light image — tinted entries, alternate
+        // icons and other icon names included. Replacing only the primary
+        // family's light entries left originals behind for IconServices
+        // to fall back to: the new icon flashed after respring, then the
+        // default returned. The dark variant keeps its own slot; the
+        // original backup restores alternates/tinted diversity.
+        var targets = allRenditions.filter {
+            $0.type == .icon && $0.part == 220 && $0.appearanceID != darkID
+        }
+        guard !targets.isEmpty else {
+            throw AssetCatalogError.failedToBuildRendition(
+                "重编 Assets.car 失败：没有可替换的图标 rendition（图标可能不在这个 .car 里）")
+        }
+        // Internal links resolve to a shared pixel rendition; replacing
+        // that pixel updates every link. Only convert links into
+        // standalone renditions when the family has no pixel target.
+        let pixelTargets = targets.filter { !$0.isInternalLink }
+        if !pixelTargets.isEmpty { targets = pixelTargets }
+        let keyStore = try mutableStorage(for: destinationURL)
+        let themeStore = cuiCatalog.themeStore
+        for target in targets {
+            guard let originalKey = target.renditionKeyList() else {
+                throw AssetCatalogError.itemNotFoundInStorage
+            }
+            let optionalKeyData: Data? = themeStore.convertRenditionKey(toKeyData: originalKey)
+            guard let keyData = optionalKeyData else {
+                throw AssetCatalogError.itemNotFoundInStorage
+            }
+            try Self.writeImageRendition(target, image: newImage, carKey: keyData, themeStore: themeStore, into: keyStore)
+        }
+        // iOS 26 layered (Liquid Glass) icons render from an icon stack,
+        // not the flat renditions just replaced. Removing the stack and
+        // its layers makes the system fall back to the flat icon.
+        Self.flattenLayeredIcon(in: keyStore, themeStore: themeStore,
+                                bases: [iconName, rendition.assetName].compactMap { $0 })
+        guard keyStore.writeToDisk(compact: true) else {
+            throw AssetCatalogError.unableToWriteCatalog(destinationURL)
+        }
+        return targets.count
+    }
+
+    /// Whether this catalog carries an iOS 26 layered icon stack for
+    /// `iconName` (layout 1019 iconstack / `<icon>_Assets/*` layers).
+    func hasLayeredIcon(iconName: String) -> Bool {
+        guard let storage = CUICommonAssetStorage(path: fileURL.path, forWriting: false) else {
+            return false
+        }
+        return !Self.layeredIconEntries(in: storage, bases: [iconName]).isEmpty
+    }
+
+    /// CSI header scan for layered-icon entries. Returns the raw key
+    /// lists (as key data when a theme store is given) plus entry names.
+    private static func layeredIconEntries(
+        in storage: CUICommonAssetStorage,
+        bases: [String]
+    ) -> [(keyList: UnsafeMutablePointer<renditionkeytoken>, name: String)] {
+        var found: [(UnsafeMutablePointer<renditionkeytoken>, String)] = []
+        storage.enumerateKeysAndObjects { keyList, csiData in
+            guard csiData.count >= 168 else { return }
+            let bytes = [UInt8](csiData.prefix(168))
+            // CSI magic "ISTC", layout u16 at 36, name (128 bytes) at 40.
+            guard bytes[0] == 0x49, bytes[1] == 0x53, bytes[2] == 0x54, bytes[3] == 0x43 else { return }
+            let layout = UInt16(bytes[36]) | (UInt16(bytes[37]) << 8)
+            let nameBytes = bytes[40..<168].prefix { $0 != 0 }
+            let name = String(bytes: nameBytes, encoding: .utf8) ?? ""
+            let isStack = layout == 1019 && bases.contains { name.hasPrefix($0) }
+            let isLayer = bases.contains {
+                name.hasPrefix("\($0)_Assets/") || name.hasPrefix("\($0).iconstack")
+            }
+            if isStack || isLayer {
+                found.append((keyList, name))
+            }
+        }
+        return found
+    }
+
+    @discardableResult
+    private static func flattenLayeredIcon(
+        in storage: CUIMutableCommonAssetStorage,
+        themeStore: CUIStructuredThemeStore,
+        bases: [String]
+    ) -> Int {
+        let entries = layeredIconEntries(in: storage, bases: bases)
+        var removed = 0
+        for entry in entries {
+            if let keyData: Data = themeStore.convertRenditionKey(toKeyData: UnsafePointer(entry.keyList)) {
+                storage.removeAsset(forKey: keyData)
+                removed += 1
+            }
+        }
+        return removed
+    }
+
+    /// Whether `candidate` is one of the pixel renditions of the same icon
+    /// family as `rendition`. Catalogs do not always store every size under
+    /// one asset name: sizes may live under "AppIcon60x60", "AppIcon76x76",
+    /// "AppIcon_1024" and so on, while CFBundleIconName is just "AppIcon".
+    /// Matching only the exact asset name rewrites the 1024 entry and leaves
+    /// the sizes the home screen actually uses untouched. A boundary check
+    /// keeps alternate icons ("AppIconAlternate1") out of the family.
+    static func isIconFamily(_ candidate: Rendition, of rendition: Rendition,
+                             iconName: String?) -> Bool {
+        guard candidate.type == .icon, candidate.part == 220 else { return false }
+        var bases = [rendition.assetName]
+        if let iconName, !iconName.isEmpty, !bases.contains(iconName) {
+            bases.append(iconName)
+        }
+        for base in bases where !base.isEmpty {
+            if candidate.assetName == base { return true }
+            if hasFamilyPrefix(candidate.assetName, base: base) { return true }
+            if hasFamilyPrefix(candidate.name, base: base) { return true }
+        }
+        return false
+    }
+
+    /// "AppIcon60x60" / "AppIcon_1024.png" belong to "AppIcon";
+    /// "AppIconAlternate1" does not.
+    static func hasFamilyPrefix(_ name: String, base: String) -> Bool {
+        guard name.hasPrefix(base), name.count > base.count else { return false }
+        let next = name[name.index(name.startIndex, offsetBy: base.count)]
+        return next.isNumber || next == "_" || next == "-" || next == "." || next == "@"
+    }
+
     /// Removes a rendition, writing back to `destinationURL`.
     func remove(_ rendition: Rendition, at destinationURL: URL) throws {
         let keyStore = try mutableStorage(for: destinationURL)
@@ -527,52 +703,77 @@ public extension AssetCatalog {
         themeStore: CUIStructuredThemeStore,
         into storage: CUIMutableCommonAssetStorage
     ) throws {
-        var rendition = item.cuiRend
+        let csi = try makeImageCSI(item, image: newImage, themeStore: themeStore, storage: storage)
+        guard storage.setAsset(csi, forKey: carKey) else {
+            throw AssetCatalogError.unableToWriteCatalog(item.catalogFileURL ?? URL(fileURLWithPath: "/unknown.car"))
+        }
+    }
 
-        let isInternalLink: Bool = rendition.isInternalLink()
-        let linkRect: CGRect = rendition._destinationFrame()
-        guard let originalTokens = item.renditionKeyList() else {
-            throw AssetCatalogError.itemNotFoundInStorage
-        }
-        var keyList = originalTokens
-        if let linkedTokens = rendition.linkingToRendition()?.keyList() {
-            keyList = linkedTokens
-        }
+    /// Builds the CSI payload for `item` with new pixels.
+    ///
+    /// Internal-link renditions (most AppIcon sizes point at one shared
+    /// canvas) must NOT be written back as that shared canvas: storing the
+    /// whole linked image — old icon with the new one drawn into one small
+    /// destination rect — under the link's own key makes every size render
+    /// as a scrambled old-icon-with-inset. Instead the link is converted
+    /// into a standalone pixel rendition sized for its own slot, with the
+    /// new image filling the canvas. Layout/colour metadata is borrowed
+    /// from the linked pixel rendition, name/scale from the slot itself.
+    private static func makeImageCSI(
+        _ item: Rendition,
+        image newImage: CGImage,
+        themeStore: CUIStructuredThemeStore,
+        storage: CUIMutableCommonAssetStorage
+    ) throws -> Data {
+        let slot = item.cuiRend
+        let isInternalLink: Bool = slot.isInternalLink()
+        let linkRect: CGRect = slot._destinationFrame()
 
-        var optionalKeyData: Data? = themeStore.convertRenditionKey(toKeyData: keyList)
-        if isInternalLink {
-            let linkedKeyList = rendition.linkingToRendition()?.keyList()
-            if let linkedKeyList {
-                optionalKeyData = themeStore.convertRenditionKey(toKeyData: linkedKeyList)
-            }
-        }
-        guard let keyData = optionalKeyData else {
-            throw AssetCatalogError.itemNotFoundInStorage
-        }
-        if isInternalLink {
-            let data = storage.asset(forKey: keyData)
+        // Metadata donor: the linked pixel rendition for links (its layout
+        // is a real pixel layout), the rendition itself otherwise.
+        var donor = slot
+        if isInternalLink,
+           let linkedTokens = slot.linkingToRendition()?.keyList(),
+           let linkedKeyData: Data = themeStore.convertRenditionKey(toKeyData: linkedTokens) {
+            let data = storage.asset(forKey: linkedKeyData)
             if CUIThemeRendition.instancesRespond(to: NSSelectorFromString("initWithCSIData:forKey:version:")) {
-                if let rebuilt = CUIThemeRendition(csiData: data, forKey: keyList, version: 0) {
-                    rendition = rebuilt
+                if let rebuilt = CUIThemeRendition(csiData: data, forKey: linkedTokens, version: 0) {
+                    donor = rebuilt
                 }
             } else {
-                rendition = CUIThemeRendition(csiData: data, forKey: keyList)
+                donor = CUIThemeRendition(csiData: data, forKey: linkedTokens)
             }
         }
 
-        let unslicedSize = rendition.unslicedSize()
-        guard unslicedSize.width > 0, unslicedSize.height > 0 else {
+        let canvasSize: CGSize
+        if isInternalLink {
+            // The destination rect is this slot's area of the shared canvas;
+            // its size is the slot's pixel size. Fall back to the decoded
+            // image / unsliced size when the rect is degenerate. Even if the
+            // rect turns out to be the full shared canvas, a full-canvas
+            // standalone rendition still renders correctly, just larger.
+            if linkRect.width > 0, linkRect.height > 0 {
+                canvasSize = linkRect.size
+            } else if let image = item.image {
+                canvasSize = CGSize(width: image.width, height: image.height)
+            } else {
+                canvasSize = slot.unslicedSize()
+            }
+        } else {
+            canvasSize = donor.unslicedSize()
+        }
+        guard canvasSize.width > 0, canvasSize.height > 0 else {
             throw AssetCatalogError.failedToBuildRendition("资源尺寸为 0")
         }
-        let renditionLayout = rendition.type == 0
-            ? Int16(truncatingIfNeeded: rendition.subtype)
-            : Int16(truncatingIfNeeded: rendition.type)
+        let renditionLayout = donor.type == 0
+            ? Int16(truncatingIfNeeded: donor.subtype)
+            : Int16(truncatingIfNeeded: donor.type)
 
-        guard let generator = CSIGenerator(canvasSize: unslicedSize, sliceCount: 1, layout: renditionLayout) else {
+        guard let generator = CSIGenerator(canvasSize: canvasSize, sliceCount: 1, layout: renditionLayout) else {
             throw AssetCatalogError.failedToBuildRendition("CSIGenerator 初始化失败")
         }
-        guard let wrapper = CSIBitmapWrapper(pixelWidth: UInt32(unslicedSize.width),
-                                            pixelHeight: UInt32(unslicedSize.height)) else {
+        guard let wrapper = CSIBitmapWrapper(pixelWidth: UInt32(canvasSize.width.rounded()),
+                                            pixelHeight: UInt32(canvasSize.height.rounded())) else {
             throw AssetCatalogError.failedToBuildRendition("CSIBitmapWrapper 初始化失败")
         }
         guard let contextPointer = wrapper.bitmapContext() else {
@@ -580,26 +781,282 @@ public extension AssetCatalog {
         }
 
         let context = Unmanaged<CGContext>.fromOpaque(UnsafeRawPointer(contextPointer)).takeUnretainedValue()
-        if isInternalLink {
-            if let existing = rendition.unslicedImage()?.takeUnretainedValue() {
-                context.draw(existing, in: CGRect(origin: .zero, size: unslicedSize))
-            }
-            context.clear(linkRect.insetBy(dx: -2, dy: -2))
-            context.draw(newImage, in: linkRect)
-        } else {
-            context.draw(newImage, in: CGRect(origin: .zero, size: unslicedSize))
-        }
+        context.interpolationQuality = .high
+        context.draw(newImage, in: CGRect(origin: .zero, size: canvasSize))
 
         generator.addBitmap(wrapper)
-        generator.addSliceRect(rendition._destinationFrame())
-        generator.prepareToEdit(forRendition: rendition)
+        if isInternalLink {
+            generator.addSliceRect(CGRect(origin: .zero, size: canvasSize))
+        } else {
+            generator.addSliceRect(donor._destinationFrame())
+        }
+        generator.prepareToEdit(forRendition: donor)
+        if isInternalLink {
+            // The slot's own identity, not the shared canvas's.
+            let slotName = slot.name()
+            if !slotName.isEmpty { generator.name = slotName }
+            let slotScale = slot.scale()
+            if slotScale > 0 { generator.scaleFactor = UInt32(slotScale.rounded()) }
+        }
 
         guard let csi = generator.csiRepresentation(withCompression: true) else {
             throw AssetCatalogError.failedToBuildRendition("CSI 数据生成失败")
         }
-        guard storage.setAsset(csi, forKey: carKey) else {
-            throw AssetCatalogError.unableToWriteCatalog(item.catalogFileURL ?? URL(fileURLWithPath: "/unknown.car"))
+        return csi
+    }
+
+}
+
+// MARK: - Appearance variants (iOS 18 home-screen dark / tinted icons)
+
+/// One of the extra appearance slots an icon can fill on iOS 18+: the home screen's
+/// 「深色」(dark) and 「着色」(tinted) icon modes.
+///
+/// In a compiled `.car` an appearance variant is not a new asset — it is the *same*
+/// asset name and rendition key, with only the appearance token changed, plus a row
+/// in the `APPEARANCEKEYS` tree that maps the runtime's appearance name to the numeric
+/// id used in that token. `actool` only writes rows for appearances a catalog uses, so
+/// a catalog compiled before iOS 18 has neither the dark/tinted renditions nor their rows.
+public struct AppearanceVariant: Hashable {
+    /// Value written into the appearance slot of the rendition key.
+    public let id: UInt16
+    /// Exact row name the runtime looks up in `APPEARANCEKEYS`.
+    public let name: String
+    public let title: String
+
+    public init(id: UInt16, name: String, title: String) {
+        self.id = id
+        self.name = name
+        self.title = title
+    }
+
+    /// 主屏幕「深色」：UIAppearanceDark，编号 1。
+    public static let dark = AppearanceVariant(id: 1, name: "UIAppearanceDark", title: "深色")
+    /// 主屏幕「着色」：IconServices 的 ISAppearanceTintable（编号由资源目录自行分配）。
+    public static let tinted = AppearanceVariant(id: 6, name: "ISAppearanceTintable", title: "着色")
+
+    public static let all: [AppearanceVariant] = [.dark, .tinted]
+}
+
+public extension AssetCatalog {
+    /// `APPEARANCEKEYS` rows present in this catalog: appearance name → numeric id.
+    var registeredAppearances: [String: UInt16] {
+        let theme = cuiCatalog.themeStore
+        guard let storage = Self.ocCall(theme, "store") as? CUICommonAssetStorage else { return [:] }
+        return Self.appearanceMap(Self.ocCall(storage, "appearances"))
+    }
+
+    /// Whether this catalog already stores `variant` for the same icon slot as `rendition`
+    /// (same asset / idiom / size / scale, only the appearance differs).
+    func hasAppearanceVariant(_ variant: AppearanceVariant, of rendition: Rendition) -> Bool {
+        let target = Int(registeredAppearances[variant.name] ?? variant.id)
+        return allRenditions.contains {
+            $0.slotSignature == rendition.slotSignature && $0.appearanceID == target
         }
+    }
+
+    /// Creates (or overwrites) an appearance variant of `rendition` — the iOS 18
+    /// dark / tinted home-screen icon — and writes the catalog back to `destinationURL`.
+    ///
+    /// Every rendition key token of the source is cloned; only the appearance slot is
+    /// replaced. The pixels use the source rendition's canvas size and layout, so the
+    /// system picks the variant up as a drop-in replacement for the same icon size.
+    func addAppearanceVariant(
+        of rendition: Rendition,
+        variant: AppearanceVariant,
+        image newImage: CGImage,
+        at destinationURL: URL
+    ) throws {
+        try addAppearanceVariant(to: [rendition], variant: variant, image: newImage, at: destinationURL)
+    }
+
+    /// Adds `variant` to every pixel-carrying icon rendition of `rendition`'s asset
+    /// (all idioms / sizes — every part-220 entry sharing the asset name), writing the
+    /// catalog once. Returns how many renditions were written.
+    @discardableResult
+    func addAppearanceVariantToAsset(
+        of rendition: Rendition,
+        iconName: String? = nil,
+        variant: AppearanceVariant,
+        image newImage: CGImage,
+        at destinationURL: URL
+    ) throws -> Int {
+        // Base renditions only: cloning an existing dark/tinted rendition
+        // would write the variant key twice, last writer wins.
+        let registry = registeredAppearances
+        let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 1 : -1)
+        let tintedID = registry["ISAppearanceTintable"].map { Int($0) } ?? -1
+        var targets = allRenditions.filter {
+            Self.isIconFamily($0, of: rendition, iconName: iconName)
+                && $0.appearanceID != darkID && $0.appearanceID != tintedID
+        }
+        if targets.isEmpty { targets = [rendition] }
+        let pixelTargets = targets.filter { !$0.isInternalLink }
+        if !pixelTargets.isEmpty { targets = pixelTargets }
+        try addAppearanceVariant(to: targets, variant: variant, image: newImage, at: destinationURL,
+                                 flattenBases: [iconName, rendition.assetName].compactMap { $0 })
+        return targets.count
+    }
+
+    private func addAppearanceVariant(
+        to renditions: [Rendition],
+        variant: AppearanceVariant,
+        image newImage: CGImage,
+        at destinationURL: URL,
+        flattenBases: [String] = []
+    ) throws {
+        guard !renditions.isEmpty else { throw AssetCatalogError.itemNotFoundInStorage }
+        for rendition in renditions {
+            guard rendition.type == .image || rendition.type == .icon else {
+                throw AssetCatalogError.notAnImageRendition
+            }
+        }
+        let keyStore = try mutableStorage(for: destinationURL)
+        let themeStore = cuiCatalog.themeStore
+
+        // 1. APPEARANCEKEYS: reuse the id if this catalog already knows the name,
+        //    otherwise register the row (the runtime resolves appearance by name).
+        var registry = Self.appearanceMap(Self.ocCall(keyStore, "appearances"))
+        if registry.isEmpty { registry = registeredAppearances }
+        let resolvedID: UInt16
+        if let known = registry[variant.name] {
+            resolvedID = known
+        } else {
+            let used = Set(registry.values)
+            var candidate = max(variant.id, 1)
+            while used.contains(candidate) { candidate = candidate &+ 1 }
+            guard keyStore.responds(to: NSSelectorFromString("setAppearanceIdentifier:forName:")) else {
+                throw AssetCatalogError.appearanceRegistrationUnavailable
+            }
+            keyStore.setAppearanceIdentifier(candidate, forName: variant.name)
+            resolvedID = candidate
+        }
+
+        // 2. For every target: clone its rendition key, swap only the appearance slot,
+        //    rebuild the CSI with that rendition's canvas, and store it.
+        let keyFormatAttrs = Self.keyFormatAttributes(of: keyStore)
+        for rendition in renditions {
+            guard let originalKey = rendition.renditionKeyList() else {
+                throw AssetCatalogError.itemNotFoundInStorage
+            }
+            guard let baseKeyData: Data = themeStore.convertRenditionKey(toKeyData: originalKey) else {
+                throw AssetCatalogError.itemNotFoundInStorage
+            }
+
+            // A) CoreUI's own key packing: clone the token list and swap the appearance.
+            var packed: Data?
+            if let variantKey = CUIRenditionKey(keyList: originalKey) {
+                variantKey.themeAppearance = Int64(resolvedID)
+                if let variantKeyList = variantKey.keyList(),
+                   let data: Data = themeStore.convertRenditionKey(toKeyData: variantKeyList),
+                   data != baseKeyData {
+                    packed = data
+                }
+            }
+            // B) Fallback: some catalogs' in-memory key lists omit the zero-valued
+            //    appearance token, so the setter is a no-op. Patch the packed key
+            //    directly — packed keys are one little-endian u16 per KEYFORMAT
+            //    attribute, so the appearance slot is a 2-byte edit.
+            if packed == nil {
+                packed = Self.patchingAppearance(
+                    in: baseKeyData,
+                    to: resolvedID,
+                    attributes: keyFormatAttrs,
+                    current: UInt16(truncatingIfNeeded: rendition.appearanceID)
+                )
+            }
+            guard let variantKeyData = packed else {
+                let hex = baseKeyData.map { String(format: "%02x", $0) }.joined()
+                throw AssetCatalogError.appearanceSlotUnavailable("key=\(hex) attrs=\(keyFormatAttrs.map(String.init).joined(separator: ","))")
+            }
+
+            let csi = try Self.makeImageCSI(rendition, image: newImage, themeStore: themeStore, storage: keyStore)
+            guard keyStore.setAsset(csi, forKey: variantKeyData) else {
+                throw AssetCatalogError.unableToWriteCatalog(destinationURL)
+            }
+        }
+
+        // 3. Flatten any layered icon stack so the flat variant is used,
+        //    then flush once.
+        if !flattenBases.isEmpty {
+            Self.flattenLayeredIcon(in: keyStore, themeStore: themeStore, bases: flattenBases)
+        }
+        guard keyStore.writeToDisk(compact: true) else {
+            throw AssetCatalogError.unableToWriteCatalog(destinationURL)
+        }
+    }
+
+    /// KEYFORMAT attribute ids of the catalog (`keyFormatData` / `keyFormat`).
+    private static func keyFormatAttributes(of storage: CUIMutableCommonAssetStorage) -> [UInt32] {
+        if storage.responds(to: NSSelectorFromString("keyFormatData")),
+           let data = Self.ocCall(storage, "keyFormatData") as? Data,
+           let attrs = parseKeyFormat(bytes: [UInt8](data)) {
+            return attrs
+        }
+        if storage.responds(to: NSSelectorFromString("keyFormat")) {
+            let fmt = storage.keyFormat()
+            let count = Int(fmt.pointee.attributeCount)
+            if count > 0, count <= 64 {
+                let base = UnsafeRawPointer(fmt).advanced(by: 12).assumingMemoryBound(to: UInt32.self)
+                return (0..<count).map { base[$0] }
+            }
+        }
+        return []
+    }
+
+    /// KEYFORMAT block: magic, u32, attribute count (u32), then u32 attribute ids.
+    private static func parseKeyFormat(bytes: [UInt8]) -> [UInt32]? {
+        guard bytes.count >= 16 else { return nil }
+        let count = Int(UInt32(bytes[8]) | UInt32(bytes[9]) << 8 | UInt32(bytes[10]) << 16 | UInt32(bytes[11]) << 24)
+        guard count > 0, count <= 64, bytes.count >= 12 + count * 4 else { return nil }
+        return (0..<count).map { index in
+            let offset = 12 + index * 4
+            return UInt32(bytes[offset]) | UInt32(bytes[offset + 1]) << 8
+                | UInt32(bytes[offset + 2]) << 16 | UInt32(bytes[offset + 3]) << 24
+        }
+    }
+
+    /// Rewrites only the appearance slot of a packed rendition key.
+    private static func patchingAppearance(
+        in packed: Data,
+        to id: UInt16,
+        attributes: [UInt32],
+        current: UInt16
+    ) -> Data? {
+        let bytes = [UInt8](packed)
+        // appearance is attribute 7 in current CoreUI (6 in older formats)
+        for wanted: UInt32 in [7, 6] {
+            guard let slot = attributes.firstIndex(of: wanted), slot * 2 + 1 < bytes.count else { continue }
+            let value = UInt16(bytes[slot * 2]) | (UInt16(bytes[slot * 2 + 1]) << 8)
+            guard value == current else { continue }
+            var out = bytes
+            out[slot * 2] = UInt8(id & 0xff)
+            out[slot * 2 + 1] = UInt8(id >> 8)
+            return Data(out)
+        }
+        return nil
+    }
+
+    /// Calls a zero-argument getter on a private CoreUI object, or returns nil when the
+    /// runtime does not implement it (some selectors only exist on newer systems).
+    private static func ocCall(_ object: NSObject, _ selectorName: String) -> Any? {
+        let selector = NSSelectorFromString(selectorName)
+        guard object.responds(to: selector) else { return nil }
+        return object.perform(selector)?.takeUnretainedValue()
+    }
+
+    private static func appearanceMap(_ raw: Any?) -> [String: UInt16] {
+        guard let dictionary = raw as? [AnyHashable: Any] else { return [:] }
+        var out: [String: UInt16] = [:]
+        for (key, value) in dictionary {
+            guard let name = key as? String else { continue }
+            if let number = value as? NSNumber {
+                out[name] = number.uint16Value
+            } else if let number = value as? Int {
+                out[name] = UInt16(truncatingIfNeeded: number)
+            }
+        }
+        return out
     }
 }
 
