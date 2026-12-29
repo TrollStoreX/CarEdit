@@ -158,9 +158,14 @@ struct AppIconCard: View {
                 }
                 footer(snapshot)
             } else {
-                Text("这个 App 的 .car 里没有找到主屏幕图标（CFBundleIconName）。")
-                    .font(.system(size: 12, design: .rounded))
-                    .foregroundStyle(Theme.textSecondary)
+                // Facet-style preflight: no icon renditions in the car
+                // means the icon lives elsewhere (loose PNG) and editing
+                // the car cannot change it — say so and offer no apply.
+                Label("这个 App 的图标不在 Assets.car 里（多半是散装 PNG），改 .car 无法替换它的图标。",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -282,6 +287,12 @@ struct AppIconCard: View {
                 .buttonStyle(SecondaryGlassButtonStyle())
                 .disabled(isBusy)
             }
+
+            Label("检测：car 内共 \(snapshot.iconRenditionCount) 个图标条目（深色 \(snapshot.darkRenditionCount) · 着色 \(snapshot.tintedRenditionCount) · 备用/其他 \(snapshot.alternateRenditionCount)）。改亮色会替换全部非深色条目，避免注销后回落默认图标。",
+                  systemImage: "checkmark.circle")
+                .font(.system(size: 10.5, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             if snapshot.hasLayeredIcon {
                 Label("这个 App 是 iOS 26 分层液态玻璃图标。修改时会自动拍平分层（删除 iconstack 图层），让系统改用扁平图标；恢复原始 car 可还原分层。",

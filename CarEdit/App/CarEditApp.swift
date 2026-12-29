@@ -9,7 +9,7 @@ struct CarEditApp: App {
 
     var body: some Scene {
         WindowGroup {
-            LibraryView()
+            RootView()
                 .environmentObject(library)
                 .tint(Theme.accent)
                 .onChange(of: scenePhase) { phase in

@@ -425,7 +425,11 @@ struct InstalledAppsView: View {
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    MetaLabel(text: "\(app.cars.count) 个 .car")
+                    if app.cars.isEmpty {
+                        MetaLabel(text: "无 Assets.car · 图标不可改")
+                    } else {
+                        MetaLabel(text: "\(app.cars.count) 个 .car")
+                    }
                     Circle().fill(Theme.textTertiary).frame(width: 2.5, height: 2.5)
                     MetaLabel(text: Format.bytes(app.totalCarSize))
                     if !app.version.isEmpty {

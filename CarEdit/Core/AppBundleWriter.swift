@@ -82,6 +82,40 @@ final class AppBundleWriter {
         }
     }
 
+    /// Manually archives an installed app's current bundle `.car` as its
+    /// recorded original (备份 tab), without modifying anything. If an
+    /// original is already recorded it is returned unchanged — archives
+    /// are never overwritten.
+    func archiveOriginal(appName: String, bundleID: String, carPath: String,
+                         completion: @escaping (Result<AppBackupInfo, Error>) -> Void) {
+        queue.async {
+            let result = Result { () -> AppBackupInfo in
+                AppPaths.createDirectoriesIfNeeded()
+                var st = stat()
+                guard lstat(carPath, &st) == 0 else {
+                    throw WriteFailure(message: "无法读取 App 包里的 car（errno \(errno)），请先开启引擎访问")
+                }
+                return try self.ensureOriginalBackup(
+                    bundleID: bundleID, appName: appName,
+                    destinationPath: carPath,
+                    owner: st.st_uid, group: st.st_gid, mode: st.st_mode)
+            }
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
+    /// Deletes an archive: file, metadata and registry record.
+    func deleteBackup(_ info: AppBackupInfo) {
+        let fm = FileManager.default
+        try? fm.removeItem(at: info.fileURL)
+        try? fm.removeItem(at: info.metadataURL)
+        var registry = loadRegistry()
+        if registry[info.bundleID]?.fileName == info.fileName {
+            registry[info.bundleID] = nil
+            saveRegistry(registry)
+        }
+    }
+
     /// Backups recorded for one app-bundle car path, newest first.
     func backups(forCarPath carPath: String) -> [AppBackupInfo] {
         allBackups().filter { $0.carPath == carPath }

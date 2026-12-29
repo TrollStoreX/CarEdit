@@ -44,6 +44,14 @@ struct AppIconSnapshot {
     /// ship these next to Assets.car; if the system prefers them, editing
     /// only the .car will not change the home-screen icon.
     var looseIconFiles: [String] = []
+    /// Facet-style preflight counts over every icon rendition (part 220)
+    /// in the car, shown before editing so un-replaceable or fallback
+    /// cases are visible up front instead of after a respring.
+    var iconRenditionCount: Int = 0
+    var darkRenditionCount: Int = 0
+    var tintedRenditionCount: Int = 0
+    /// Icon renditions outside the primary family (alternate icons etc.).
+    var alternateRenditionCount: Int = 0
 }
 
 /// Finds the home-screen icon (light + dark) of an installed app inside its
@@ -153,7 +161,11 @@ enum AppIconInspector {
         } else {
             darkImage = nil
         }
-        return AppIconSnapshot(
+        let registry = catalog.registeredAppearances
+        let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 1 : -1)
+        let tintedID = registry["ISAppearanceTintable"].map { Int($0) } ?? -1
+        let allIcons = catalog.allRenditions.filter { $0.type == .icon && $0.part == 220 }
+        var result = AppIconSnapshot(
             iconName: targets.assetName,
             carRelativePath: car.relativePath,
             light: AppIconSnapshot.Slot(
@@ -169,6 +181,13 @@ enum AppIconInspector {
             darkSource: targets.darkProvided ? .provided : .systemGenerated,
             hasLayeredIcon: catalog.hasLayeredIcon(iconName: iconName)
         )
+        result.iconRenditionCount = allIcons.count
+        result.darkRenditionCount = allIcons.filter { $0.appearanceID == darkID }.count
+        result.tintedRenditionCount = allIcons.filter { $0.appearanceID == tintedID }.count
+        result.alternateRenditionCount = allIcons.filter {
+            !AssetCatalog.isIconFamily($0, of: targets.light, iconName: iconName)
+        }.count
+        return result
     }
 
     private static func largest(_ list: [Rendition]) -> Rendition? {
