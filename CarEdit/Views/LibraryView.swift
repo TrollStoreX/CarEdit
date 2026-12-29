@@ -2,8 +2,6 @@ import SwiftUI
 
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryStore
-    /// Root liquid tab bar shows only at the home root; pushed pages hide it.
-    @Binding var tabBarVisible: Bool
 
     @State private var path = NavigationPath()
     @State private var query = ""
@@ -20,8 +18,14 @@ struct LibraryView: View {
     /// and then never report anything back.
     enum LibrarySheet: Identifiable {
         case importer
+        case settings
 
-        var id: String { "importer" }
+        var id: String {
+            switch self {
+            case .importer: return "importer"
+            case .settings: return "settings"
+            }
+        }
     }
 
     enum SortOrder: String, CaseIterable, Identifiable {
@@ -52,7 +56,7 @@ struct LibraryView: View {
                     importingOverlay
                 }
             }
-            .navigationTitle("首页")
+            .navigationTitle("资源目录")
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索 .car 文件")
             .navigationDestination(for: CarDocument.self) { document in
@@ -110,9 +114,6 @@ struct LibraryView: View {
                     library.inboxNotice = nil
                 }
             }
-            .onChange(of: path) { newPath in
-                tabBarVisible = newPath.isEmpty
-            }
             .onChange(of: library.inboxNotice) { notice in
                 guard let notice else { return }
                 toast = notice
@@ -134,6 +135,9 @@ struct LibraryView: View {
                 activeSheet = nil
             }
             .ignoresSafeArea()
+
+        case .settings:
+            SettingsView()
         }
     }
 
@@ -210,7 +214,7 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 6)
-            .padding(.bottom, 110)
+            .padding(.bottom, 40)
         }
         .scrollIndicators(.hidden)
     }
@@ -453,6 +457,13 @@ struct LibraryView: View {
                 }
             } label: {
                 Image(systemName: "arrow.up.arrow.down.circle")
+            }
+        }
+        ToolbarItem(placement: .navigationBarTrailing) {
+            Button {
+                activeSheet = .settings
+            } label: {
+                Image(systemName: "gearshape")
             }
         }
     }

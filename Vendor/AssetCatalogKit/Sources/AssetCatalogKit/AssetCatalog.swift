@@ -558,7 +558,10 @@ public extension AssetCatalog {
         var targets = allRenditions.filter {
             $0.type == .icon && $0.part == 220 && $0.appearanceID != darkID
         }
-        if targets.isEmpty { targets = [rendition] }
+        guard !targets.isEmpty else {
+            throw AssetCatalogError.failedToBuildRendition(
+                "重编 Assets.car 失败：没有可替换的图标 rendition（图标可能不在这个 .car 里）")
+        }
         // Internal links resolve to a shared pixel rendition; replacing
         // that pixel updates every link. Only convert links into
         // standalone renditions when the family has no pixel target.

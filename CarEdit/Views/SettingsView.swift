@@ -1,8 +1,8 @@
 import SwiftUI
 import AssetCatalogKit
 
-/// 关于 tab: everything that used to live behind the top-right gear.
 struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var toast: String?
 
@@ -38,13 +38,17 @@ struct SettingsView: View {
                             .padding(.top, 4)
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 110)
+                    .padding(.vertical, 12)
                 }
                 .scrollIndicators(.hidden)
             }
-            .navigationTitle("关于")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationTitle("关于与诊断")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
             .toast($toast)
         }
     }

@@ -52,6 +52,12 @@ struct AppIconSnapshot {
     var tintedRenditionCount: Int = 0
     /// Icon renditions outside the primary family (alternate icons etc.).
     var alternateRenditionCount: Int = 0
+    /// Non-dark icon renditions carrying real pixels (replaceable).
+    var pixelIconCount: Int = 0
+    /// Icon renditions that are internal links to a shared canvas.
+    var internalLinkIconCount: Int = 0
+    /// Icon renditions belonging to the primary icon family.
+    var familyIconCount: Int = 0
 }
 
 /// Finds the home-screen icon (light + dark) of an installed app inside its
@@ -187,6 +193,13 @@ enum AppIconInspector {
         result.alternateRenditionCount = allIcons.filter {
             !AssetCatalog.isIconFamily($0, of: targets.light, iconName: iconName)
         }.count
+        result.pixelIconCount = allIcons.filter {
+            $0.appearanceID != darkID && !$0.isInternalLink
+        }.count
+        result.internalLinkIconCount = allIcons.filter { $0.isInternalLink }.count
+        result.familyIconCount = allIcons.filter {
+            AssetCatalog.isIconFamily($0, of: targets.light, iconName: iconName)
+        }.count
         return result
     }
 
@@ -198,6 +211,27 @@ enum AppIconInspector {
 
 
     /// Icon PNGs sitting loose in the bundle root, e.g. "AppIcon60x60@3x.png".
+    /// Mean absolute pixel difference (0...1) between two icon images,
+    /// downscaled to 32x32. Used after write-back to verify the bundle
+    /// really carries the new icon: near 0 = same image.
+    static func iconDifference(_ a: UIImage, _ b: UIImage) -> Double? {
+        func pixels(_ image: UIImage) -> [UInt8]? {
+            let size = 32
+            var buffer = [UInt8](repeating: 0, count: size * size * 4)
+            guard let ctx = CGContext(data: &buffer, width: size, height: size,
+                                      bitsPerComponent: 8, bytesPerRow: size * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+                  let cg = image.cgImage else { return nil }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: size, height: size))
+            return buffer
+        }
+        guard let pa = pixels(a), let pb = pixels(b), pa.count == pb.count else { return nil }
+        var total = 0.0
+        for i in pa.indices { total += Double(abs(Int(pa[i]) - Int(pb[i]))) }
+        return total / Double(pa.count) / 255.0
+    }
+
     static func looseIconFiles(inBundle bundleURL: URL, iconName: String) -> [String] {
         let fm = FileManager.default
         var names = Set<String>()
