@@ -171,18 +171,10 @@ enum AppIconInspector {
     private static func snapshot(in catalog: AssetCatalog, car: AppCarFile, iconName: String) -> AppIconSnapshot? {
         guard let targets = targets(in: catalog, iconName: iconName) else { return nil }
         let lightImage = preview(targets.light)
-        // System-generated dark: no image exists in the bundle, so show a
-        // simulated preview (approximation of the system darkening),
-        // clearly labelled as such in the card.
-        let darkImage: UIImage?
-        if let dark = targets.dark {
-            darkImage = preview(dark)
-        } else if let lightCG = targets.light.image,
-                  let simulated = AppearanceImageFactory.autoDark(from: lightCG) {
-            darkImage = CatalogService.downscaled(simulated, maxPixel: 240)
-        } else {
-            darkImage = nil
-        }
+        // No explicit dark rendition: show nothing. A simulated
+        // "system-generated" preview does not match what the home
+        // screen actually renders, so it only misleads.
+        let darkImage: UIImage? = targets.dark.flatMap { preview($0) }
         let registry = catalog.registeredAppearances
         let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 2 : -1)
         let tintedID = registry["ISAppearanceTintable"].map { Int($0) } ?? -1
@@ -198,7 +190,7 @@ enum AppIconInspector {
             dark: AppIconSnapshot.Slot(
                 image: darkImage,
                 renditionName: targets.dark?.name,
-                sizeText: targets.dark.map(sizeText) ?? "系统生成"
+                sizeText: targets.dark.map(sizeText) ?? "无深色图标"
             ),
             darkSource: targets.darkProvided ? .provided : .systemGenerated,
             hasLayeredIcon: catalog.hasLayeredIcon(iconName: iconName)

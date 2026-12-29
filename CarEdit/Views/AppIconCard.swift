@@ -153,9 +153,24 @@ struct AppIconCard: View {
                     .foregroundStyle(Theme.textSecondary)
             } else if let snapshot {
                 verdictBanner(snapshot)
-                HStack(spacing: 12) {
+                if snapshot.darkSource == .provided {
+                    HStack(spacing: 12) {
+                        iconTile(.light, snapshot: snapshot)
+                        iconTile(.dark, snapshot: snapshot)
+                    }
+                } else {
+                    // No explicit dark icon: no dark preview box at all.
+                    // Adding a custom dark icon stays available as a
+                    // plain button under the light tile.
                     iconTile(.light, snapshot: snapshot)
-                    iconTile(.dark, snapshot: snapshot)
+                    Button {
+                        request = IconReplaceRequest(slot: .dark, snapshot: snapshot)
+                    } label: {
+                        Label("添加深色图标", systemImage: "moon.stars")
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    }
+                    .buttonStyle(SecondaryGlassButtonStyle())
+                    .disabled(isBusy)
                 }
                 footer(snapshot)
             } else {
@@ -266,7 +281,7 @@ struct AppIconCard: View {
                         VStack(spacing: 4) {
                             Image(systemName: slot == .dark ? "moon.stars" : "photo")
                                 .font(.system(size: 22, weight: .light))
-                            Text(slot == .dark ? "系统生成" : "无图标")
+                            Text(slot == .dark ? "无深色图标" : "无图标")
                                 .font(.system(size: 10, weight: .medium, design: .rounded))
                         }
                         .foregroundStyle(Theme.textTertiary)
@@ -309,7 +324,7 @@ struct AppIconCard: View {
             case .provided:
                 return "App 自带 · 点击替换 · \(snapshot.dark.sizeText)"
             case .systemGenerated:
-                return "系统生成 · 点击自定义"
+                return "无深色图标 · 点击添加"
             }
         }
     }
