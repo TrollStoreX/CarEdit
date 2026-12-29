@@ -304,7 +304,7 @@ struct AppCarsView: View {
         isRefreshing = true
         InstalledAppsCache.shared.refreshCars(for: app) { fresh in
             isRefreshing = false
-            if !fresh.isEmpty { cars = fresh }
+            cars = fresh
         }
     }
 

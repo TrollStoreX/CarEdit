@@ -269,6 +269,10 @@ public final class Rendition {
 
     public var isEditable: Bool { type.isEditable }
 
+    /// Internal-link renditions point at a shared canvas instead of
+    /// carrying their own pixels.
+    public var isInternalLink: Bool { cuiRend.isInternalLink() }
+
     public var representation: Representation? { Representation(self) }
 
     public enum Representation {
@@ -542,13 +546,18 @@ public extension AssetCatalog {
     func replaceBaseIcon(of rendition: Rendition, iconName: String? = nil, image newImage: CGImage,
                          at destinationURL: URL) throws -> Int {
         let registry = registeredAppearances
-        let darkID = Int(registry["UIAppearanceDark"] ?? 1)
+        let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 1 : -1)
         let tintedID = registry["ISAppearanceTintable"].map { Int($0) } ?? -1
         var targets = allRenditions.filter {
             Self.isIconFamily($0, of: rendition, iconName: iconName)
                 && $0.appearanceID != darkID && $0.appearanceID != tintedID
         }
         if targets.isEmpty { targets = [rendition] }
+        // Internal links resolve to a shared pixel rendition; replacing
+        // that pixel updates every link. Only convert links into
+        // standalone renditions when the family has no pixel target.
+        let pixelTargets = targets.filter { !$0.isInternalLink }
+        if !pixelTargets.isEmpty { targets = pixelTargets }
         let keyStore = try mutableStorage(for: destinationURL)
         let themeStore = cuiCatalog.themeStore
         for target in targets {
@@ -561,10 +570,67 @@ public extension AssetCatalog {
             }
             try Self.writeImageRendition(target, image: newImage, carKey: keyData, themeStore: themeStore, into: keyStore)
         }
+        // iOS 26 layered (Liquid Glass) icons render from an icon stack,
+        // not the flat renditions just replaced. Removing the stack and
+        // its layers makes the system fall back to the flat icon.
+        Self.flattenLayeredIcon(in: keyStore, themeStore: themeStore,
+                                bases: [iconName, rendition.assetName].compactMap { $0 })
         guard keyStore.writeToDisk(compact: true) else {
             throw AssetCatalogError.unableToWriteCatalog(destinationURL)
         }
         return targets.count
+    }
+
+    /// Whether this catalog carries an iOS 26 layered icon stack for
+    /// `iconName` (layout 1019 iconstack / `<icon>_Assets/*` layers).
+    func hasLayeredIcon(iconName: String) -> Bool {
+        guard let storage = CUICommonAssetStorage(path: fileURL.path, forWriting: false) else {
+            return false
+        }
+        return !Self.layeredIconEntries(in: storage, bases: [iconName]).isEmpty
+    }
+
+    /// CSI header scan for layered-icon entries. Returns the raw key
+    /// lists (as key data when a theme store is given) plus entry names.
+    private static func layeredIconEntries(
+        in storage: CUICommonAssetStorage,
+        bases: [String]
+    ) -> [(keyList: UnsafeMutablePointer<renditionkeytoken>, name: String)] {
+        var found: [(UnsafeMutablePointer<renditionkeytoken>, String)] = []
+        storage.enumerateKeysAndObjects { keyList, csiData in
+            guard csiData.count >= 168 else { return }
+            let bytes = [UInt8](csiData.prefix(168))
+            // CSI magic "ISTC", layout u16 at 36, name (128 bytes) at 40.
+            guard bytes[0] == 0x49, bytes[1] == 0x53, bytes[2] == 0x54, bytes[3] == 0x43 else { return }
+            let layout = UInt16(bytes[36]) | (UInt16(bytes[37]) << 8)
+            let nameBytes = bytes[40..<168].prefix { $0 != 0 }
+            let name = String(bytes: nameBytes, encoding: .utf8) ?? ""
+            let isStack = layout == 1019 && bases.contains { name.hasPrefix($0) }
+            let isLayer = bases.contains {
+                name.hasPrefix("\($0)_Assets/") || name.hasPrefix("\($0).iconstack")
+            }
+            if isStack || isLayer {
+                found.append((keyList, name))
+            }
+        }
+        return found
+    }
+
+    @discardableResult
+    private static func flattenLayeredIcon(
+        in storage: CUIMutableCommonAssetStorage,
+        themeStore: CUIStructuredThemeStore,
+        bases: [String]
+    ) -> Int {
+        let entries = layeredIconEntries(in: storage, bases: bases)
+        var removed = 0
+        for entry in entries {
+            if let keyData: Data = themeStore.convertRenditionKey(toKeyData: UnsafePointer(entry.keyList)) {
+                storage.removeAsset(forKey: keyData)
+                removed += 1
+            }
+        }
+        return removed
     }
 
     /// Whether `candidate` is one of the pixel renditions of the same icon
@@ -809,14 +875,17 @@ public extension AssetCatalog {
         // Base renditions only: cloning an existing dark/tinted rendition
         // would write the variant key twice, last writer wins.
         let registry = registeredAppearances
-        let darkID = Int(registry["UIAppearanceDark"] ?? 1)
+        let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 1 : -1)
         let tintedID = registry["ISAppearanceTintable"].map { Int($0) } ?? -1
         var targets = allRenditions.filter {
             Self.isIconFamily($0, of: rendition, iconName: iconName)
                 && $0.appearanceID != darkID && $0.appearanceID != tintedID
         }
         if targets.isEmpty { targets = [rendition] }
-        try addAppearanceVariant(to: targets, variant: variant, image: newImage, at: destinationURL)
+        let pixelTargets = targets.filter { !$0.isInternalLink }
+        if !pixelTargets.isEmpty { targets = pixelTargets }
+        try addAppearanceVariant(to: targets, variant: variant, image: newImage, at: destinationURL,
+                                 flattenBases: [iconName, rendition.assetName].compactMap { $0 })
         return targets.count
     }
 
@@ -824,7 +893,8 @@ public extension AssetCatalog {
         to renditions: [Rendition],
         variant: AppearanceVariant,
         image newImage: CGImage,
-        at destinationURL: URL
+        at destinationURL: URL,
+        flattenBases: [String] = []
     ) throws {
         guard !renditions.isEmpty else { throw AssetCatalogError.itemNotFoundInStorage }
         for rendition in renditions {
@@ -897,7 +967,11 @@ public extension AssetCatalog {
             }
         }
 
-        // 3. Flush once.
+        // 3. Flatten any layered icon stack so the flat variant is used,
+        //    then flush once.
+        if !flattenBases.isEmpty {
+            Self.flattenLayeredIcon(in: keyStore, themeStore: themeStore, bases: flattenBases)
+        }
         guard keyStore.writeToDisk(compact: true) else {
             throw AssetCatalogError.unableToWriteCatalog(destinationURL)
         }

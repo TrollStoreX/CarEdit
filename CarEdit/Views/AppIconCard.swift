@@ -172,7 +172,7 @@ struct AppIconCard: View {
                         VStack(spacing: 4) {
                             Image(systemName: slot == .dark ? "moon.stars" : "photo")
                                 .font(.system(size: 22, weight: .light))
-                            Text(slot == .dark ? "无深色" : "无图标")
+                            Text(slot == .dark ? "系统生成" : "无图标")
                                 .font(.system(size: 10, weight: .medium, design: .rounded))
                         }
                         .foregroundStyle(Theme.textTertiary)
@@ -182,8 +182,7 @@ struct AppIconCard: View {
                     Text(slot.title)
                         .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(Theme.textPrimary)
-                    Text(info.exists ? "点按替换 · \(info.sizeText)"
-                                     : (slot == .dark ? "点按生成深色图标" : info.sizeText))
+                    Text(tileSubtitle(slot: slot, snapshot: snapshot))
                         .font(.system(size: 10, design: .rounded))
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
@@ -205,6 +204,20 @@ struct AppIconCard: View {
         .buttonStyle(.plain)
         .disabled(isBusy)
         .opacity(isBusy ? 0.6 : 1)
+    }
+
+    private func tileSubtitle(slot: AppIconSlot, snapshot: AppIconSnapshot) -> String {
+        switch slot {
+        case .light:
+            return "点按替换 · \(snapshot.light.sizeText)"
+        case .dark:
+            switch snapshot.darkSource {
+            case .provided:
+                return "App 自带 · 点按替换 · \(snapshot.dark.sizeText)"
+            case .systemGenerated:
+                return "系统生成 · 点按自定义"
+            }
+        }
     }
 
     // MARK: Footer
@@ -241,6 +254,22 @@ struct AppIconCard: View {
                     .buttonStyle(SecondaryGlassButtonStyle())
                     .disabled(isBusy)
                 }
+            }
+
+            if snapshot.hasLayeredIcon {
+                Label("这个 App 是 iOS 26 分层液态玻璃图标。修改时会自动拍平分层（删除 iconstack 图层），让系统改用扁平图标；恢复原始 car 可还原分层。",
+                      systemImage: "square.3.layers.3d")
+                    .font(.system(size: 10.5, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if snapshot.darkSource == .systemGenerated {
+                Label("深色图标由系统根据亮色图标自动生成，.car 里没有深色条目（预览为模拟效果）。点深色图标可写入自定义深色覆盖系统生成；恢复原始 car 后回到系统生成。",
+                      systemImage: "moon.stars")
+                    .font(.system(size: 10.5, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if !snapshot.looseIconFiles.isEmpty {
@@ -334,13 +363,15 @@ struct AppIconCard: View {
                 switch result {
                 case .success(let write):
                     self.library.markWrittenBack(doc.url)
+                    IconCache.invalidate(bundleID: self.app.bundleID)
                     if var snap = self.snapshot {
                         if applied.slot == .light {
                             snap.light.image = image
                         } else {
                             snap.dark.image = image
                             snap.dark.renditionName = snap.dark.renditionName ?? "UIAppearanceDark"
-                            if snap.dark.sizeText == "无深色图标" { snap.dark.sizeText = "已生成" }
+                            snap.darkSource = .provided
+                            if snap.dark.sizeText == "系统生成" { snap.dark.sizeText = "自定义" }
                         }
                         self.snapshot = snap
                     }
@@ -365,6 +396,7 @@ struct AppIconCard: View {
                 switch result {
                 case .success(let write):
                     library.markWrittenBack(doc.url)
+                    IconCache.invalidate(bundleID: app.bundleID)
                     alertTitle = "已写回"
                     alertMessage = "已写入 \(app.name) 的 \(car?.name ?? ".car")。\n原始 car 备份：\((originalBackup ?? write.backup).fileName)，可点「恢复原始 car」还原。\n\n重启设备后才能看到新图标。"
                 case .failure(let error):
@@ -392,6 +424,7 @@ struct AppIconCard: View {
                         library.registerImportedFile(at: doc.url)
                         library.markWrittenBack(doc.url)
                     }
+                    IconCache.invalidate(bundleID: self.app.bundleID)
                     self.snapshot = nil
                     loadSnapshot()
                     toast = "已恢复原始 car，图标还原原样（重启后生效）"
@@ -545,7 +578,9 @@ struct IconReplaceSheet: View {
 
     private var explanation: String {
         if slot == .dark {
-            return "点「应用」后直接修改已安装 App：深色图标写成 UIAppearanceDark 变体（所有尺寸），修改前自动备份原始 car，可随时恢复。建议先杀掉目标 App。"
+            return snapshot.darkSource == .systemGenerated
+                ? "这个 App 没有自带深色图标，深色外观是系统根据亮色图标自动生成的（预览为模拟）。点「应用」后会把自定义深色图标写进 .car 覆盖系统生成，修改前自动备份原始 car，恢复后回到系统生成。建议先杀掉目标 App。"
+                : "点「应用」后直接修改已安装 App：替换 App 自带的深色图标（所有尺寸），修改前自动备份原始 car，可随时恢复。建议先杀掉目标 App。"
         }
         return "点「应用」后直接修改已安装 App：替换亮色图标的全部基础尺寸，修改前自动备份原始 car，可随时恢复。深色图标不受影响，建议先杀掉目标 App。"
     }

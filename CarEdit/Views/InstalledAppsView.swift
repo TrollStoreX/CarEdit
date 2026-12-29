@@ -290,7 +290,7 @@ struct InstalledAppsView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.textTertiary)
                 .padding(.top, 1)
-            Text("修改图标会直接写回 App 包，写回前自动备份原始 .car，可随时恢复。列表只在首次开启时扫描一次，之后点「重新扫描」或下拉才刷新。")
+            Text("修改图标会直接写回 App 包，写回前自动备份原始 .car，可随时恢复。只显示 .app 根目录的 Assets.car；列表缓存保存，重启也不自动刷新，点「重新扫描」或下拉才更新。")
                 .font(.system(size: 11, design: .rounded))
                 .foregroundStyle(Theme.textTertiary)
                 .lineSpacing(1.5)

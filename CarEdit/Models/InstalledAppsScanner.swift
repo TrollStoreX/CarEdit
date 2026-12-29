@@ -1,7 +1,7 @@
 import Foundation
 
 /// One `.car` file found inside an installed app bundle.
-struct AppCarFile: Identifiable, Hashable {
+struct AppCarFile: Identifiable, Hashable, Codable {
     let url: URL
     /// Path relative to the bundle's container folder, e.g. "WeChat.app/Assets.car".
     let relativePath: String
@@ -29,7 +29,7 @@ struct AppCarFile: Identifiable, Hashable {
 }
 
 /// An app under /var/containers/Bundle/Application with the `.car` files it ships.
-struct InstalledApp: Identifiable, Hashable {
+struct InstalledApp: Identifiable, Hashable, Codable {
     let id: String
     let name: String
     let bundleID: String
@@ -97,35 +97,21 @@ enum InstalledAppsScanner {
             .replacingOccurrences(of: "\\", with: "-")
     }
 
-    /// Re-lists the `.car` files of one app (after the engine is ready).
+    /// Only the bundle-root `Assets.car` is listed. Nested `.car` files
+    /// (frameworks, extensions, other names) are intentionally not
+    /// shown, which also makes scanning much faster than walking every
+    /// bundle recursively.
     static func cars(in bundleURL: URL) -> [AppCarFile] {
-        let fm = FileManager.default
-        guard let enumerator = fm.enumerator(
-            at: bundleURL,
-            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else { return [] }
-
-        let prefix = bundleURL.deletingLastPathComponent().path + "/"
-        var cars: [AppCarFile] = []
-        for case let url as URL in enumerator {
-            guard url.pathExtension.lowercased() == "car" else { continue }
-            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey])
-            guard values?.isRegularFile != false else { continue }
-            var relative = url.path
-            if relative.hasPrefix(prefix) { relative.removeFirst(prefix.count) }
-            cars.append(AppCarFile(
-                url: url,
-                relativePath: relative,
-                size: Int64(values?.fileSize ?? 0),
-                modified: values?.contentModificationDate ?? .distantPast
-            ))
-        }
-        // Assets.car at the bundle root first, then by path.
-        return cars.sorted { lhs, rhs in
-            if lhs.isTopLevel != rhs.isTopLevel { return lhs.isTopLevel }
-            return lhs.relativePath.localizedStandardCompare(rhs.relativePath) == .orderedAscending
-        }
+        let url = bundleURL.appendingPathComponent("Assets.car")
+        let values = try? url.resourceValues(
+            forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey])
+        guard values?.isRegularFile == true else { return [] }
+        return [AppCarFile(
+            url: url,
+            relativePath: bundleURL.lastPathComponent + "/Assets.car",
+            size: Int64(values?.fileSize ?? 0),
+            modified: values?.contentModificationDate ?? .distantPast
+        )]
     }
 
     private static func inspect(bundleURL: URL) -> InstalledApp? {

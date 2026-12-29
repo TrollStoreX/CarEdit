@@ -20,10 +20,26 @@ struct AppIconSnapshot {
         var exists: Bool { renditionName != nil }
     }
 
+    /// Where the dark home-screen icon comes from.
+    enum DarkSource {
+        /// The developer shipped a UIAppearanceDark variant in the .car.
+        case provided
+        /// No dark variant in the .car: iOS generates the dark icon from
+        /// the light one at runtime (IconServices). There is no dark
+        /// image stored in the bundle to read or edit; writing a custom
+        /// dark variant overrides the system-generated one, and restoring
+        /// the original .car returns to system generation.
+        case systemGenerated
+    }
+
     var iconName: String
     var carRelativePath: String
     var light: Slot
     var dark: Slot
+    var darkSource: DarkSource = .systemGenerated
+    /// iOS 26 layered (Liquid Glass) icon stack present in the .car.
+    /// Editing flattens it so the system uses the flat icon.
+    var hasLayeredIcon: Bool = false
     /// Loose icon PNGs in the bundle root (CFBundleIconFiles). Some apps
     /// ship these next to Assets.car; if the system prefers them, editing
     /// only the .car will not change the home-screen icon.
@@ -55,6 +71,9 @@ enum AppIconInspector {
         let assetName: String
         let light: Rendition
         let dark: Rendition?
+        /// True only when the catalog actually registers UIAppearanceDark
+        /// and the icon family carries a rendition for it.
+        let darkProvided: Bool
     }
 
     static func targets(in catalog: AssetCatalog, iconName: String) -> Targets? {
@@ -78,14 +97,28 @@ enum AppIconInspector {
         if candidates.isEmpty { candidates = pool }
         guard !candidates.isEmpty else { return nil }
 
+        // Recognition of a developer-provided dark icon needs both:
+        // 1. APPEARANCEKEYS registers "UIAppearanceDark" -> numeric id
+        //    (actool only writes the row when a dark variant exists), and
+        // 2. the icon family has a rendition whose appearance slot is
+        //    that id. Missing either means iOS generates the dark icon
+        //    from the light one at runtime; nothing dark is in the .car.
+        //    (The tinted icon works the same way via ISAppearanceTintable.)
         let registry = catalog.registeredAppearances
-        let darkID = Int(registry["UIAppearanceDark"] ?? 1)
+        let registeredDarkID = registry["UIAppearanceDark"].map { Int($0) }
         let tintedID = registry["ISAppearanceTintable"].map { Int($0) } ?? -1
+        // Legacy fallback: if the registry cannot be read at all, an
+        // appearance-1 rendition is still almost certainly the dark one.
+        let darkID = registeredDarkID ?? 1
 
         let baseOnes = candidates.filter { $0.appearanceID != darkID && $0.appearanceID != tintedID }
         guard let light = largest(baseOnes.isEmpty ? candidates : baseOnes) else { return nil }
-        let dark = largest(candidates.filter { $0.appearanceID == darkID })
-        return Targets(assetName: light.assetName, light: light, dark: dark)
+        let darkCandidate = largest(candidates.filter { $0.appearanceID == darkID })
+        let darkProvided = darkCandidate != nil
+            && (registeredDarkID != nil || registry.isEmpty)
+        return Targets(assetName: light.assetName, light: light,
+                       dark: darkProvided ? darkCandidate : nil,
+                       darkProvided: darkProvided)
     }
 
     /// Scans the app's `.car` files (top-level first) for the icon. When a
@@ -108,7 +141,18 @@ enum AppIconInspector {
     private static func snapshot(in catalog: AssetCatalog, car: AppCarFile, iconName: String) -> AppIconSnapshot? {
         guard let targets = targets(in: catalog, iconName: iconName) else { return nil }
         let lightImage = preview(targets.light)
-        let darkImage = targets.dark.flatMap { preview($0) }
+        // System-generated dark: no image exists in the bundle, so show a
+        // simulated preview (approximation of the system darkening),
+        // clearly labelled as such in the card.
+        let darkImage: UIImage?
+        if let dark = targets.dark {
+            darkImage = preview(dark)
+        } else if let lightCG = targets.light.image,
+                  let simulated = AppearanceImageFactory.autoDark(from: lightCG) {
+            darkImage = CatalogService.downscaled(simulated, maxPixel: 240)
+        } else {
+            darkImage = nil
+        }
         return AppIconSnapshot(
             iconName: targets.assetName,
             carRelativePath: car.relativePath,
@@ -120,8 +164,10 @@ enum AppIconInspector {
             dark: AppIconSnapshot.Slot(
                 image: darkImage,
                 renditionName: targets.dark?.name,
-                sizeText: targets.dark.map(sizeText) ?? "无深色图标"
-            )
+                sizeText: targets.dark.map(sizeText) ?? "系统生成"
+            ),
+            darkSource: targets.darkProvided ? .provided : .systemGenerated,
+            hasLayeredIcon: catalog.hasLayeredIcon(iconName: iconName)
         )
     }
 

@@ -249,6 +249,9 @@ final class AppBundleWriter {
         guard fsync(fd) == 0 else {
             throw WriteFailure(message: "写入后同步失败（errno \(errno)）")
         }
+        // Force blocks to the device, not just the buffer cache, so a
+        // reboot cannot resurrect the old .car.
+        _ = fcntl(fd, F_FULLFSYNC)
     }
 
     private static func writeMetadata(_ info: AppBackupInfo) {

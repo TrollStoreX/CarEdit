@@ -117,6 +117,7 @@ struct CatalogBrowserView: View {
                 switch result {
                 case .success(let write):
                     library.markWrittenBack(document.url)
+                    IconCache.invalidate(bundleID: origin.bundleID)
                     writeAlert = "已写回 \(origin.appName) 的 App 包。\n原文件已备份：\(write.backup.fileName)\n\n重启设备后生效。"
                 case .failure(let error):
                     writeAlert = "写回失败：\(error.localizedDescription)"
