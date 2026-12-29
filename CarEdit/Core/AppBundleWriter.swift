@@ -187,12 +187,12 @@ final class AppBundleWriter {
         var changed = -2
         if let owner {
             TerminusController.shared.setOwner(paths, owner: owner, group: group ?? gid_t.max) { value in
-                changed = value
+                changed = Int(value)
                 semaphore.signal()
             }
         } else {
             TerminusController.shared.takeOwnership(paths) { value in
-                changed = value
+                changed = Int(value)
                 semaphore.signal()
             }
         }
