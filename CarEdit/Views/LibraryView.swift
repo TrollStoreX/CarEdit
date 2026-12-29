@@ -3,6 +3,10 @@ import SwiftUI
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryStore
 
+    /// Provided by `RootView`: false while a detail page is pushed, so the
+    /// floating tab bar hides behind it. Nil when shown standalone.
+    var tabBarVisible: Binding<Bool>? = nil
+
     @State private var path = NavigationPath()
     @State private var query = ""
     @State private var activeSheet: LibrarySheet?
@@ -67,6 +71,9 @@ struct LibraryView: View {
                 InstalledAppsView(path: $path)
             }
             .toolbar { toolbarContent }
+            .onChange(of: path.count) { count in
+                tabBarVisible?.wrappedValue = count == 0
+            }
             .sheet(item: $activeSheet) { sheet in
                 sheetContent(sheet)
             }
@@ -115,6 +122,7 @@ struct LibraryView: View {
                 if let error = library.lastError { toast = error }
             }
             .onAppear {
+                tabBarVisible?.wrappedValue = path.count == 0
                 library.importPendingFilesIfNeeded()
                 library.refresh()
                 if let notice = library.inboxNotice {
