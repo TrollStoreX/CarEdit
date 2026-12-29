@@ -13,13 +13,16 @@ enum IconCache {
         guard let handle = dlopen(path, RTLD_NOW) else { return }
         // Intentionally not dlclose'd: IconServices is a resident framework.
 
+        // Facet calls both, always: the per-bundle invalidation and the
+        // all-entries invalidation. Bundle-only left cached renders that
+        // came back after respring.
         typealias InvalidateBundle = @convention(c) (CFString) -> Void
         for symbol in ["_ISInvalidateCacheEntriesForBundleIdentifier",
                        "ISInvalidateCacheEntriesForBundleIdentifier"] {
             if let sym = dlsym(handle, symbol) {
                 let fn = unsafeBitCast(sym, to: InvalidateBundle.self)
                 fn(bundleID as CFString)
-                return
+                break
             }
         }
         typealias InvalidateAll = @convention(c) () -> Void
@@ -27,7 +30,7 @@ enum IconCache {
             if let sym = dlsym(handle, symbol) {
                 let fn = unsafeBitCast(sym, to: InvalidateAll.self)
                 fn()
-                return
+                break
             }
         }
     }

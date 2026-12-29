@@ -547,10 +547,16 @@ public extension AssetCatalog {
                          at destinationURL: URL) throws -> Int {
         let registry = registeredAppearances
         let darkID = registry["UIAppearanceDark"].map { Int($0) } ?? (registry.isEmpty ? 1 : -1)
-        let tintedID = registry["ISAppearanceTintable"].map { Int($0) } ?? -1
+        // Facet-aligned scope (verified on device by the user): every icon
+        // rendition (themeElement 85 / part 220) that is not the dark
+        // variant gets the new light image — tinted entries, alternate
+        // icons and other icon names included. Replacing only the primary
+        // family's light entries left originals behind for IconServices
+        // to fall back to: the new icon flashed after respring, then the
+        // default returned. The dark variant keeps its own slot; the
+        // original backup restores alternates/tinted diversity.
         var targets = allRenditions.filter {
-            Self.isIconFamily($0, of: rendition, iconName: iconName)
-                && $0.appearanceID != darkID && $0.appearanceID != tintedID
+            $0.type == .icon && $0.part == 220 && $0.appearanceID != darkID
         }
         if targets.isEmpty { targets = [rendition] }
         // Internal links resolve to a shared pixel rendition; replacing
