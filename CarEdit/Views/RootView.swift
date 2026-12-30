@@ -13,22 +13,22 @@ struct RootView: View {
                 InstalledAppsView(path: $homePath)
             }
                 .tabItem {
-                    Label("首页", systemImage: "house.fill")
+                    Label(L("首页"), systemImage: "house.fill")
                 }
 
             LibraryView(mode: .importPage)
                 .tabItem {
-                    Label("导入", systemImage: "square.and.arrow.down")
+                    Label(L("导入"), systemImage: "square.and.arrow.down")
                 }
 
             AppSettingsView()
                 .tabItem {
-                    Label("设置", systemImage: "gearshape.fill")
+                    Label(L("设置"), systemImage: "gearshape.fill")
                 }
 
             SettingsView()
                 .tabItem {
-                    Label("关于", systemImage: "info.circle.fill")
+                    Label(L("关于"), systemImage: "info.circle.fill")
                 }
         }
     }

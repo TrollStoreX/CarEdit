@@ -57,7 +57,7 @@ struct CatalogBrowserView: View {
         .navigationTitle(document.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索资源名称")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("搜索资源名称"))
         .sheet(item: $activeSheet, onDismiss: { reloadIfChanged() }) { sheet in
             switch sheet {
             case .rendition(let selection):
@@ -72,17 +72,17 @@ struct CatalogBrowserView: View {
             }
         }
         .toast($toast)
-        .confirmationDialog("写回 App 包？", isPresented: $confirmWriteBack, titleVisibility: .visible) {
-            Button("写回 App 包") { writeBackToApp() }
-            Button("取消", role: .cancel) {}
+        .confirmationDialog(L("写回 App 包？"), isPresented: $confirmWriteBack, titleVisibility: .visible) {
+            Button(L("写回 App 包")) { writeBackToApp() }
+            Button(L("取消"), role: .cancel) {}
         } message: {
-            Text("会用这份资料库副本替换 App 包里的原 .car，并破坏它的资源签名；原文件会先备份，可在「已安装 App」页的图标卡片里用「恢复原始 car」恢复。写回后需要重启设备生效。")
+            Text(L("会用这份资料库副本替换 App 包里的原 .car，并破坏它的资源签名；原文件会先备份，可在「已安装 App」页的图标卡片里用「恢复原始 car」恢复。写回后需要重启设备生效。"))
         }
-        .alert("写回 App 包", isPresented: Binding(
+        .alert(L("写回 App 包"), isPresented: Binding(
             get: { writeAlert != nil },
             set: { if !$0 { writeAlert = nil } }
         )) {
-            Button("好", role: .cancel) { writeAlert = nil }
+            Button(L("好"), role: .cancel) { writeAlert = nil }
         } message: {
             Text(writeAlert ?? "")
         }
@@ -97,7 +97,7 @@ struct CatalogBrowserView: View {
             Color.black.opacity(0.45).ignoresSafeArea()
             VStack(spacing: 12) {
                 ProgressView().tint(Theme.textSecondary)
-                Text("正在写回 App 包…\n请保持 CarEdit 在前台")
+                Text(L("正在写回 App 包…\n请保持 CarEdit 在前台"))
                     .font(.system(size: 13, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -119,9 +119,9 @@ struct CatalogBrowserView: View {
                     library.markWrittenBack(document.url)
                     IconCache.invalidate(bundleID: origin.bundleID)
                     AppIconImageProvider.invalidate(bundleID: origin.bundleID)
-                    writeAlert = "已写回 \(origin.appName) 的 App 包。\n原文件已备份：\(write.backup.fileName)\n\n重启设备后生效。"
+                    writeAlert = String(format: L("已写回 %@ 的 App 包。\n原文件已备份：%@\n\n重启设备后生效。"), "\(origin.appName)", "\(write.backup.fileName)")
                 case .failure(let error):
-                    writeAlert = "写回失败：\(error.localizedDescription)"
+                    writeAlert = String(format: L("写回失败：%@"), "\(error.localizedDescription)")
                 }
             }
         }
@@ -143,7 +143,7 @@ struct CatalogBrowserView: View {
     private var loadingView: some View {
         VStack(spacing: 14) {
             ProgressView().controlSize(.large).tint(Theme.textSecondary)
-            Text("正在解析资源目录…")
+            Text(L("正在解析资源目录…"))
                 .font(.system(size: 13, weight: .medium, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
         }
@@ -154,7 +154,7 @@ struct CatalogBrowserView: View {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(Theme.amber)
-            Text("无法读取这个 .car")
+            Text(L("无法读取这个 .car"))
                 .font(.system(size: 18, weight: .semibold, design: .rounded))
                 .foregroundStyle(Theme.textPrimary)
             Text(message)
@@ -162,7 +162,7 @@ struct CatalogBrowserView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
-            Button("重试") { load() }
+            Button(L("重试")) { load() }
                 .buttonStyle(PrimaryActionStyle())
         }
     }
@@ -242,7 +242,7 @@ struct CatalogBrowserView: View {
                     Button {
                         withAnimation(.easeInOut(duration: 0.22)) { selectedType = nil }
                     } label: {
-                        ChipLabel(text: "全部", systemImage: "square.grid.2x2", isSelected: selectedType == nil)
+                        ChipLabel(text: L("全部"), systemImage: "square.grid.2x2", isSelected: selectedType == nil)
                     }
                     .buttonStyle(.plain)
 
@@ -336,7 +336,7 @@ struct CatalogBrowserView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
 
-                Text(rendition.type == .color ? "颜色" : rendition.scaleDescription)
+                Text(rendition.type == .color ? L("颜色") : rendition.scaleDescription)
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -406,7 +406,7 @@ struct CatalogBrowserView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 26, weight: .light))
                 .foregroundStyle(Theme.textTertiary)
-            Text("没有匹配的资源")
+            Text(L("没有匹配的资源"))
                 .font(.system(size: 14, weight: .medium, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
         }
@@ -419,7 +419,7 @@ struct CatalogBrowserView: View {
     private var bottomBar: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("\(sections.reduce(0) { $0 + $1.items.count }) 个资源")
+                Text(String(format: L("%@ 个资源"), "\(sections.reduce(0) { $0 + $1.items.count })"))
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
                 Text(Format.bytes(document.size))
@@ -430,7 +430,7 @@ struct CatalogBrowserView: View {
             Button {
                 exportAll()
             } label: {
-                Label("导出图片", systemImage: "square.and.arrow.down")
+                Label(L("导出图片"), systemImage: "square.and.arrow.down")
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .padding(.horizontal, 14)
                     .frame(height: 38)
@@ -442,7 +442,7 @@ struct CatalogBrowserView: View {
             Button {
                 SharePresenter.present(document.url)
             } label: {
-                Label("分享", systemImage: "square.and.arrow.up")
+                Label(L("分享"), systemImage: "square.and.arrow.up")
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .padding(.horizontal, 14)
                     .frame(height: 38)
@@ -464,7 +464,7 @@ struct CatalogBrowserView: View {
             Color.black.opacity(0.45).ignoresSafeArea()
             VStack(spacing: 12) {
                 ProgressView().tint(Theme.textSecondary)
-                Text("正在导出图片…")
+                Text(L("正在导出图片…"))
                     .font(.system(size: 13, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -621,9 +621,9 @@ struct CatalogBrowserView: View {
             switch result {
             case .success(let folder):
                 SharePresenter.present(folder)
-                toast = "已导出到 App 的导出目录"
+                toast = L("已导出到 App 的导出目录")
             case .failure(let error):
-                toast = "导出失败：\(error.localizedDescription)"
+                toast = String(format: L("导出失败：%@"), "\(error.localizedDescription)")
             }
         }
     }
@@ -632,29 +632,29 @@ struct CatalogBrowserView: View {
     private func contextMenu(for rendition: Rendition) -> some View {
         Button {
             UIPasteboard.general.string = rendition.name
-            toast = "已复制名称"
+            toast = L("已复制名称")
         } label: {
-            Label("复制名称", systemImage: "doc.on.doc")
+            Label(L("复制名称"), systemImage: "doc.on.doc")
         }
 
         Button {
             activeSheet = .rendition(RenditionSelection(rendition: rendition))
         } label: {
-            Label("查看详情", systemImage: "info.circle")
+            Label(L("查看详情"), systemImage: "info.circle")
         }
 
         if rendition.isEditable {
             Button {
                 activeSheet = .rendition(RenditionSelection(rendition: rendition))
             } label: {
-                Label("替换图片", systemImage: "photo.badge.arrow.down")
+                Label(L("替换图片"), systemImage: "photo.badge.arrow.down")
             }
         }
 
         Button(role: .destructive) {
             delete(rendition)
         } label: {
-            Label("删除资源", systemImage: "trash")
+            Label(L("删除资源"), systemImage: "trash")
         }
     }
 
@@ -663,10 +663,10 @@ struct CatalogBrowserView: View {
         CatalogService.shared.remove(rendition, from: catalog, fileURL: document.url) { result in
             switch result {
             case .success:
-                toast = "已删除 \(rendition.name)"
+                toast = String(format: L("已删除 %@"), "\(rendition.name)")
                 load()
             case .failure(let error):
-                toast = "删除失败：\(error.localizedDescription)"
+                toast = String(format: L("删除失败：%@"), "\(error.localizedDescription)")
             }
         }
     }
@@ -677,32 +677,32 @@ struct CatalogBrowserView: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .navigationBarTrailing) {
             Menu {
-                Picker("布局", selection: $layout) {
-                    Label("网格", systemImage: "square.grid.2x2").tag(LayoutMode.grid)
-                    Label("列表", systemImage: "list.bullet").tag(LayoutMode.list)
+                Picker(L("布局"), selection: $layout) {
+                    Label(L("网格"), systemImage: "square.grid.2x2").tag(LayoutMode.grid)
+                    Label(L("列表"), systemImage: "list.bullet").tag(LayoutMode.list)
                 }
                 Divider()
                 Button {
                     SharePresenter.present(document.url)
                 } label: {
-                    Label("分享 .car", systemImage: "square.and.arrow.up")
+                    Label(L("分享 .car"), systemImage: "square.and.arrow.up")
                 }
                 Button {
                     exportAll()
                 } label: {
-                    Label("导出全部图片", systemImage: "photo.stack")
+                    Label(L("导出全部图片"), systemImage: "photo.stack")
                 }
                 Button {
                     load()
                 } label: {
-                    Label("重新读取", systemImage: "arrow.clockwise")
+                    Label(L("重新读取"), systemImage: "arrow.clockwise")
                 }
                 if library.origin(for: document) != nil {
                     Divider()
                     Button {
                         confirmWriteBack = true
                     } label: {
-                        Label("写回 App 包…", systemImage: "square.and.arrow.up.on.square")
+                        Label(L("写回 App 包…"), systemImage: "square.and.arrow.up.on.square")
                     }
                 }
             } label: {

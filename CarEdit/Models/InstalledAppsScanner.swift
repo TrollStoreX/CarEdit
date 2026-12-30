@@ -14,12 +14,12 @@ struct AppCarFile: Identifiable, Hashable, Codable {
     /// Folder of the file inside the `.app`, e.g. "PlugIns/Share.appex".
     var location: String {
         let dir = (relativePath as NSString).deletingLastPathComponent
-        guard !dir.isEmpty else { return "包根目录" }
+        guard !dir.isEmpty else { return L("包根目录") }
         // Drop the leading "Name.app/" component.
         if let slash = dir.firstIndex(of: "/") {
             return String(dir[dir.index(after: slash)...])
         }
-        return "包根目录"
+        return L("包根目录")
     }
 
     var isTopLevel: Bool {
@@ -62,7 +62,7 @@ enum InstalledAppsScanner {
                 options: [.skipsHiddenFiles]
             )
         } catch {
-            result.unreadableReason = "无法读取 App 安装目录：\(error.localizedDescription)"
+            result.unreadableReason = String(format: L("无法读取 App 安装目录：%@"), "\(error.localizedDescription)")
             return result
         }
 

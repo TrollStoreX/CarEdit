@@ -96,7 +96,7 @@ final class AppBundleWriter {
                 AppPaths.createDirectoriesIfNeeded()
                 var st = stat()
                 guard lstat(carPath, &st) == 0 else {
-                    throw WriteFailure(message: "无法读取 App 包里的 car（errno \(errno)），请先开启引擎访问")
+                    throw WriteFailure(message: String(format: L("无法读取 App 包里的 car（errno %@），请先开启引擎访问"), "\(errno)"))
                 }
                 return try self.ensureOriginalBackup(
                     bundleID: bundleID, appName: appName,
@@ -238,7 +238,7 @@ final class AppBundleWriter {
             do {
                 try fm.copyItem(at: URL(fileURLWithPath: destinationPath), to: backupURL)
             } catch {
-                throw WriteFailure(message: "备份原始 car 失败：\(error.localizedDescription)")
+                throw WriteFailure(message: String(format: L("备份原始 car 失败：%@"), "\(error.localizedDescription)"))
             }
         }
         let info = AppBackupInfo(
@@ -276,16 +276,16 @@ final class AppBundleWriter {
         AppPaths.createDirectoriesIfNeeded()
         let fm = FileManager.default
         guard fm.fileExists(atPath: source.path) else {
-            throw WriteFailure(message: "找不到要写入的文件：\(source.lastPathComponent)")
+            throw WriteFailure(message: String(format: L("找不到要写入的文件：%@"), "\(source.lastPathComponent)"))
         }
         guard fm.fileExists(atPath: destinationPath) else {
-            throw WriteFailure(message: "App 包里的原文件不存在（App 可能已更新或卸载）")
+            throw WriteFailure(message: L("App 包里的原文件不存在（App 可能已更新或卸载）"))
         }
 
         // 1. Original ownership of the file inside the app bundle.
         var st = stat()
         guard lstat(destinationPath, &st) == 0 else {
-            throw WriteFailure(message: "无法读取原文件属性（errno \(errno)）")
+            throw WriteFailure(message: String(format: L("无法读取原文件属性（errno %@）"), "\(errno)"))
         }
         let originalOwner = st.st_uid
         let originalGroup = st.st_gid
@@ -313,20 +313,20 @@ final class AppBundleWriter {
 
         // 3. Open the bundle write window. Closed again in the defer below.
         guard waitForWindow(open: true) else {
-            throw WriteFailure(message: "无法打开 App 包写入窗口：\(TerminusController.ownershipError)")
+            throw WriteFailure(message: String(format: L("无法打开 App 包写入窗口：%@"), "\(TerminusController.ownershipError)"))
         }
         defer { _ = waitForWindow(open: false) }
 
         // 4. Make the file ours so Unix permissions let us write it.
         let ownership = waitForOwnership(paths: [destinationPath], owner: nil, group: nil)
         guard ownership != -1 else {
-            throw WriteFailure(message: "无法取得文件所有权：\(TerminusController.ownershipError)")
+            throw WriteFailure(message: String(format: L("无法取得文件所有权：%@"), "\(TerminusController.ownershipError)"))
         }
         // "0 changed" is not success unless the file is already ours;
         // otherwise the overwrite below fails with a bare errno.
         var afterTake = stat()
         if lstat(destinationPath, &afterTake) == 0, afterTake.st_uid != getuid() {
-            throw WriteFailure(message: "文件所有权没有真正转移（仍属于 uid \(afterTake.st_uid)）：\(TerminusController.ownershipError)")
+            throw WriteFailure(message: String(format: L("文件所有权没有真正转移（仍属于 uid %@）：%@"), "\(afterTake.st_uid)", "\(TerminusController.ownershipError)"))
         }
 
         // 5. Overwrite in place: same inode, no directory write permission needed.
@@ -335,7 +335,7 @@ final class AppBundleWriter {
             data = try Data(contentsOf: source)
         } catch {
             _ = waitForOwnership(paths: [destinationPath], owner: originalOwner, group: originalGroup)
-            throw WriteFailure(message: "读取要写入的文件失败：\(error.localizedDescription)")
+            throw WriteFailure(message: String(format: L("读取要写入的文件失败：%@"), "\(error.localizedDescription)"))
         }
         do {
             try Self.overwrite(path: destinationPath, data: data)
@@ -343,20 +343,20 @@ final class AppBundleWriter {
             // must be reported, not celebrated as "已写回".
             let written = try Data(contentsOf: URL(fileURLWithPath: destinationPath))
             guard written == data else {
-                throw WriteFailure(message: "写回后校验不一致（写入 \(data.count) 字节，读回 \(written.count) 字节），App 包里的文件可能没有真正被替换")
+                throw WriteFailure(message: String(format: L("写回后校验不一致（写入 %@ 字节，读回 %@ 字节），App 包里的文件可能没有真正被替换"), "\(data.count)", "\(written.count)"))
             }
         } catch let failure as WriteFailure {
             _ = waitForOwnership(paths: [destinationPath], owner: originalOwner, group: originalGroup)
             throw failure
         } catch {
             _ = waitForOwnership(paths: [destinationPath], owner: originalOwner, group: originalGroup)
-            throw WriteFailure(message: "写入失败：\(error.localizedDescription)")
+            throw WriteFailure(message: String(format: L("写入失败：%@"), "\(error.localizedDescription)"))
         }
 
         // 6. Put the original owner back.
         let restored = waitForOwnership(paths: [destinationPath], owner: originalOwner, group: originalGroup)
         guard restored != -1 else {
-            throw WriteFailure(message: "已写入，但还原文件所有者失败：\(TerminusController.ownershipError)。可在列表里用备份还原")
+            throw WriteFailure(message: String(format: L("已写入，但还原文件所有者失败：%@。可在列表里用备份还原"), "\(TerminusController.ownershipError)"))
         }
         return WriteResult(backup: info, ownershipChanges: ownership)
     }
@@ -399,7 +399,7 @@ final class AppBundleWriter {
     private static func overwrite(path: String, data: Data) throws {
         let fd = open(path, O_WRONLY | O_TRUNC)
         guard fd >= 0 else {
-            throw WriteFailure(message: "打开文件失败（errno \(errno)）")
+            throw WriteFailure(message: String(format: L("打开文件失败（errno %@）"), "\(errno)"))
         }
         defer { close(fd) }
         var written = 0
@@ -409,13 +409,13 @@ final class AppBundleWriter {
                 let n = write(fd, base.advanced(by: written), data.count - written)
                 if n <= 0 {
                     if errno == EINTR { continue }
-                    throw WriteFailure(message: "写入失败（errno \(errno)）")
+                    throw WriteFailure(message: String(format: L("写入失败（errno %@）"), "\(errno)"))
                 }
                 written += n
             }
         }
         guard fsync(fd) == 0 else {
-            throw WriteFailure(message: "写入后同步失败（errno \(errno)）")
+            throw WriteFailure(message: String(format: L("写入后同步失败（errno %@）"), "\(errno)"))
         }
         // Force blocks to the device, not just the buffer cache, so a
         // reboot cannot resurrect the old .car.

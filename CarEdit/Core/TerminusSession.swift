@@ -81,7 +81,7 @@ final class TerminusSession: ObservableObject {
 
         let url = AppPaths.logs.appendingPathComponent("run-\(Self.fileStamp()).log")
         logFileURL = url
-        writeReport(to: url, outcome: "进行中", message: "")
+        writeReport(to: url, outcome: L("进行中"), message: "")
         startPolling()
 
         TerminusController.shared.prepare { [weak self] ok, message in
@@ -92,11 +92,11 @@ final class TerminusSession: ObservableObject {
                 if ok {
                     self.state = .ready
                     self.repairLeftoverWindowIfNeeded()
-                    self.writeReport(to: url, outcome: "成功", message: message)
+                    self.writeReport(to: url, outcome: L("成功"), message: message)
                 } else {
                     self.failureMessage = message
                     self.state = .failed(message)
-                    self.writeReport(to: url, outcome: "失败", message: message)
+                    self.writeReport(to: url, outcome: L("失败"), message: message)
                 }
             }
         }
@@ -129,7 +129,7 @@ final class TerminusSession: ObservableObject {
         // Persist while running: if the exploit takes the device down, the
         // log up to that point is already on disk.
         if ticks % 5 == 0, let url = logFileURL {
-            writeReport(to: url, outcome: "进行中", message: "")
+            writeReport(to: url, outcome: L("进行中"), message: "")
         }
     }
 
@@ -153,18 +153,18 @@ final class TerminusSession: ObservableObject {
     func reportText(outcome: String, message: String) -> String {
         var lines: [String] = []
         lines.append("CarEdit \(Self.appVersion)")
-        lines.append("设备: \(Self.deviceSummary)")
-        lines.append("时间: \(Self.displayStamp(Date()))")
-        lines.append("系统支持: \(Self.osSupported ? "是（iOS 27.0–27.2.1）" : "否（仅支持 iOS 27.0–27.2.1）")")
-        lines.append("结果: \(outcome)\(message.isEmpty ? "" : " — \(message)")")
-        lines.append("引擎状态: \(TerminusController.recordedStatus)")
-        if let started = runStartedAt, state == .preparing || outcome == "进行中" {
-            lines.append("已运行: \(Int(Date().timeIntervalSince(started))) 秒")
+        lines.append(String(format: L("设备: %@"), "\(Self.deviceSummary)"))
+        lines.append(String(format: L("时间: %@"), "\(Self.displayStamp(Date()))"))
+        lines.append(String(format: L("系统支持: %@"), "\(Self.osSupported ? L("是（iOS 27.0–27.2.1）") : L("否（仅支持 iOS 27.0–27.2.1）"))"))
+        lines.append(String(format: L("结果: %@%@"), "\(outcome)", "\(message.isEmpty ? "" : " — \(message)")"))
+        lines.append(String(format: L("引擎状态: %@"), "\(TerminusController.recordedStatus)"))
+        if let started = runStartedAt, state == .preparing || outcome == L("进行中") {
+            lines.append(String(format: L("已运行: %@ 秒"), "\(Int(Date().timeIntervalSince(started)))"))
         }
         lines.append("")
-        lines.append("--- 引擎日志（本次进程）---")
+        lines.append(L("--- 引擎日志（本次进程）---"))
         let log = TerminusController.engineLog
-        lines.append(log.isEmpty ? "(暂无日志)" : log)
+        lines.append(log.isEmpty ? L("(暂无日志)") : log)
         return lines.joined(separator: "\n") + "\n"
     }
 
@@ -186,11 +186,11 @@ final class TerminusSession: ObservableObject {
         let outcome: String
         var message = ""
         switch state {
-        case .idle: outcome = "未运行"
-        case .preparing: outcome = "进行中"
-        case .ready: outcome = "成功"
+        case .idle: outcome = L("未运行")
+        case .preparing: outcome = L("进行中")
+        case .ready: outcome = L("成功")
         case .failed(let reason):
-            outcome = "失败"
+            outcome = L("失败")
             message = reason
         }
         writeReport(to: url, outcome: outcome, message: message)
@@ -201,11 +201,11 @@ final class TerminusSession: ObservableObject {
         let outcome: String
         var message = ""
         switch state {
-        case .idle: outcome = "未运行"
-        case .preparing: outcome = "进行中"
-        case .ready: outcome = "成功"
+        case .idle: outcome = L("未运行")
+        case .preparing: outcome = L("进行中")
+        case .ready: outcome = L("成功")
         case .failed(let reason):
-            outcome = "失败"
+            outcome = L("失败")
             message = reason
         }
         return reportText(outcome: outcome, message: message)

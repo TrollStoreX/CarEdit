@@ -32,10 +32,10 @@ struct NeoSpringView: View {
             #endif
             VStack(spacing: 18) {
                 if !timedOut { ProgressView().tint(.white).controlSize(.large) }
-                Text(timedOut ? "注销桌面未完成" : "正在注销桌面…").font(.headline)
+                Text(timedOut ? L("注销桌面未完成") : L("正在注销桌面…")).font(.headline)
                 Text(timedOut
-                     ? "这个系统版本可能不支持该方式。图标已改好，重启设备即可生效。"
-                     : "设备可能会短暂回到锁屏界面。")
+                     ? L("这个系统版本可能不支持该方式。图标已改好，重启设备即可生效。")
+                     : L("设备可能会短暂回到锁屏界面。"))
                     .font(.subheadline).multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.65))
                 if timedOut, let diagnostic {
@@ -44,7 +44,7 @@ struct NeoSpringView: View {
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.white.opacity(0.45))
                 }
-                Button(timedOut ? "关闭" : "取消") { running = false; dismiss() }
+                Button(timedOut ? L("关闭") : L("取消")) { running = false; dismiss() }
                     .buttonStyle(.bordered).tint(.white).padding(.top, 8)
             }
             .foregroundStyle(.white).padding(32).frame(maxWidth: 440)

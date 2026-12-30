@@ -44,7 +44,7 @@ struct RenditionDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("完成") { dismiss() }
+                    Button(L("完成")) { dismiss() }
                 }
             }
             .overlay(alignment: .bottom) { actionBar }
@@ -93,30 +93,30 @@ struct RenditionDetailView: View {
 
     private var infoGrid: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            InfoTile(title: "类型", value: rendition.type.title, symbol: rendition.type.symbolName)
-            InfoTile(title: "像素尺寸", value: Format.size(rendition.pixelSize), symbol: "aspectratio")
-            InfoTile(title: "缩放", value: rendition.scaleDescription, symbol: "1.magnifyingglass")
-            InfoTile(title: "设备", value: rendition.idiom, symbol: "iphone")
-            InfoTile(title: "外观", value: rendition.appearance, symbol: "circle.lefthalf.filled")
-            InfoTile(title: "色域", value: rendition.gamut, symbol: "paintpalette")
-            InfoTile(title: "数据大小", value: Format.bytes(rendition.byteSize), symbol: "internaldrive")
-            InfoTile(title: "元素 / 部件", value: "\(rendition.element) / \(rendition.part)", symbol: "number")
+            InfoTile(title: L("类型"), value: rendition.type.title, symbol: rendition.type.symbolName)
+            InfoTile(title: L("像素尺寸"), value: Format.size(rendition.pixelSize), symbol: "aspectratio")
+            InfoTile(title: L("缩放"), value: rendition.scaleDescription, symbol: "1.magnifyingglass")
+            InfoTile(title: L("设备"), value: rendition.idiom, symbol: "iphone")
+            InfoTile(title: L("外观"), value: rendition.appearance, symbol: "circle.lefthalf.filled")
+            InfoTile(title: L("色域"), value: rendition.gamut, symbol: "paintpalette")
+            InfoTile(title: L("数据大小"), value: Format.bytes(rendition.byteSize), symbol: "internaldrive")
+            InfoTile(title: L("元素 / 部件"), value: "\(rendition.element) / \(rendition.part)", symbol: "number")
         }
     }
 
     private var technicalCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitleRow(title: "详细信息", systemImage: "list.bullet.rectangle")
+            SectionTitleRow(title: L("详细信息"), systemImage: "list.bullet.rectangle")
             VStack(spacing: 0) {
-                detailRow("资源名称", rendition.name)
+                detailRow(L("资源名称"), rendition.name)
                 Divider().overlay(Theme.hairline)
-                detailRow("标识键", rendition.storageKey)
+                detailRow(L("标识键"), rendition.storageKey)
                 Divider().overlay(Theme.hairline)
-                detailRow("可编辑", isEditable ? "支持替换图片" : "只读（\(rendition.type.title)）")
+                detailRow(L("可编辑"), isEditable ? L("支持替换图片") : String(format: L("只读（%@）"), "\(rendition.type.title)"))
                 if let color = displayColor {
                     Divider().overlay(Theme.hairline)
                     HStack {
-                        Text("颜色")
+                        Text(L("颜色"))
                             .font(.system(size: 13, design: .rounded))
                             .foregroundStyle(Theme.textSecondary)
                         Spacer()
@@ -158,7 +158,7 @@ struct RenditionDetailView: View {
         HStack(spacing: 10) {
             if isEditable {
                 PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
-                    Label("替换图片", systemImage: "photo.badge.arrow.down")
+                    Label(L("替换图片"), systemImage: "photo.badge.arrow.down")
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
@@ -170,9 +170,9 @@ struct RenditionDetailView: View {
             } else {
                 Button {
                     UIPasteboard.general.string = rendition.name
-                    toast = "已复制名称"
+                    toast = L("已复制名称")
                 } label: {
-                    Label("复制名称", systemImage: "doc.on.doc")
+                    Label(L("复制名称"), systemImage: "doc.on.doc")
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity)
@@ -186,7 +186,7 @@ struct RenditionDetailView: View {
             Button {
                 shareNow()
             } label: {
-                Label("分享", systemImage: "square.and.arrow.up")
+                Label(L("分享"), systemImage: "square.and.arrow.up")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
                     .padding(.horizontal, 14)
@@ -199,7 +199,7 @@ struct RenditionDetailView: View {
             Button {
                 confirmDelete = true
             } label: {
-                Label("删除", systemImage: "trash")
+                Label(L("删除"), systemImage: "trash")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.danger)
                     .padding(.horizontal, 14)
@@ -219,7 +219,7 @@ struct RenditionDetailView: View {
             Color.black.opacity(0.42).ignoresSafeArea()
             VStack(spacing: 12) {
                 ProgressView().tint(Theme.textSecondary)
-                Text("正在写入 .car…")
+                Text(L("正在写入 .car…"))
                     .font(.system(size: 13, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -246,11 +246,11 @@ struct RenditionDetailView: View {
                         .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.45))
                 }
 
-                Text("删除这个资源？")
+                Text(L("删除这个资源？"))
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
 
-                Text("将从 .car 文件中移除「\(rendition.name)」，此操作会直接写入文件，无法撤销。")
+                Text(String(format: L("将从 .car 文件中移除「%@」，此操作会直接写入文件，无法撤销。"), "\(rendition.name)"))
                     .font(.system(size: 12.5, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -260,7 +260,7 @@ struct RenditionDetailView: View {
                     Button {
                         confirmDelete = false
                     } label: {
-                        Text("取消")
+                        Text(L("取消"))
                             .font(.system(size: 15, weight: .semibold, design: .rounded))
                             .foregroundStyle(Theme.textPrimary)
                             .frame(maxWidth: .infinity)
@@ -273,7 +273,7 @@ struct RenditionDetailView: View {
                         confirmDelete = false
                         performDelete()
                     } label: {
-                        Text("删除")
+                        Text(L("删除"))
                             .font(.system(size: 15, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
@@ -300,7 +300,7 @@ struct RenditionDetailView: View {
             guard let data = try? await item.loadTransferable(type: Data.self),
                   let image = UIImage(data: data) else {
                 isWorking = false
-                toast = "无法读取所选图片"
+                toast = L("无法读取所选图片")
                 return
             }
             replace(with: image)
@@ -316,10 +316,10 @@ struct RenditionDetailView: View {
                 switch result {
                 case .success(let count):
                     onChanged?()
-                    toast = count > 1 ? "已为 \(count) 个尺寸添加\(variant.title)图标" : "已添加\(variant.title)图标"
+                    toast = count > 1 ? String(format: L("已为 %@ 个尺寸添加%@图标"), "\(count)", "\(variant.title)") : String(format: L("已添加%@图标"), "\(variant.title)")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { dismiss() }
                 case .failure(let error):
-                    toast = "添加失败：\(error.localizedDescription)"
+                    toast = String(format: L("添加失败：%@"), "\(error.localizedDescription)")
                 }
             }
             return
@@ -332,10 +332,10 @@ struct RenditionDetailView: View {
             switch result {
             case .success:
                 onChanged?()
-                toast = "已添加\(variant.title)图标"
+                toast = String(format: L("已添加%@图标"), "\(variant.title)")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { dismiss() }
             case .failure(let error):
-                toast = "添加失败：\(error.localizedDescription)"
+                toast = String(format: L("添加失败：%@"), "\(error.localizedDescription)")
             }
         }
     }
@@ -347,10 +347,10 @@ struct RenditionDetailView: View {
             switch result {
             case .success:
                 onChanged?()
-                toast = "已替换并保存"
+                toast = L("已替换并保存")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { dismiss() }
             case .failure(let error):
-                toast = "替换失败：\(error.localizedDescription)"
+                toast = String(format: L("替换失败：%@"), "\(error.localizedDescription)")
             }
         }
     }
@@ -362,10 +362,10 @@ struct RenditionDetailView: View {
             switch result {
             case .success:
                 onChanged?()
-                toast = "已删除"
+                toast = L("已删除")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { dismiss() }
             case .failure(let error):
-                toast = "删除失败：\(error.localizedDescription)"
+                toast = String(format: L("删除失败：%@"), "\(error.localizedDescription)")
             }
         }
     }
@@ -386,7 +386,7 @@ struct RenditionDetailView: View {
                 exportURL = url
                 SharePresenter.present(url)
             } else {
-                toast = "这个资源没有可导出的内容"
+                toast = L("这个资源没有可导出的内容")
             }
         }
     }
@@ -443,9 +443,9 @@ struct AppearanceVariantCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitleRow(title: "iOS 18 外观变体", systemImage: "circle.lefthalf.filled")
+            SectionTitleRow(title: L("iOS 18 外观变体"), systemImage: "circle.lefthalf.filled")
             VStack(alignment: .leading, spacing: 12) {
-                Text("深色 / 着色图标在 .car 里不是新资源，而是同一个图标名多出来的外观槽位（appearance）。添加后，主屏幕切到对应外观时会自动换用这张图。")
+                Text(L("深色 / 着色图标在 .car 里不是新资源，而是同一个图标名多出来的外观槽位（appearance）。添加后，主屏幕切到对应外观时会自动换用这张图。"))
                     .font(.system(size: 12, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .lineSpacing(3)
@@ -462,13 +462,13 @@ struct AppearanceVariantCard: View {
                 }
 
                 Toggle(isOn: $applyToAll) {
-                    Text("同时写入该图标的所有尺寸 / 设备")
+                    Text(L("同时写入该图标的所有尺寸 / 设备"))
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .tint(Theme.accent)
 
-                Text("仅当 App 的 Info.plist 里 CFBundleIconName 指向这个图标时，系统才会读取 .car 里的外观变体；旧包通常已有该项。")
+                Text(L("仅当 App 的 Info.plist 里 CFBundleIconName 指向这个图标时，系统才会读取 .car 里的外观变体；旧包通常已有该项。"))
                     .font(.system(size: 11, design: .rounded))
                     .foregroundStyle(Theme.textTertiary)
                     .lineSpacing(2)
@@ -493,11 +493,11 @@ struct AppearanceVariantCard: View {
         let exists = catalog.hasAppearanceVariant(variant, of: rendition)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Text("\(variant.title)图标")
+                Text(String(format: L("%@图标"), "\(variant.title)"))
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
                 if exists {
-                    Text("已添加")
+                    Text(L("已添加"))
                         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(Theme.accent)
                         .padding(.horizontal, 7)
@@ -513,7 +513,7 @@ struct AppearanceVariantCard: View {
             }
             HStack(spacing: 8) {
                 PhotosPicker(selection: selection, matching: .images, photoLibrary: .shared()) {
-                    Label(exists ? "换一张" : "选择图片", systemImage: "photo")
+                    Label(exists ? L("换一张") : L("选择图片"), systemImage: "photo")
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity)
@@ -526,7 +526,7 @@ struct AppearanceVariantCard: View {
                 Button {
                     autoGenerate(variant)
                 } label: {
-                    Label("自动生成", systemImage: "wand.and.stars")
+                    Label(L("自动生成"), systemImage: "wand.and.stars")
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity)
@@ -548,7 +548,7 @@ struct AppearanceVariantCard: View {
             }
             guard let data = try? await item.loadTransferable(type: Data.self),
                   let image = UIImage(data: data) else {
-                notice = "无法读取所选图片"
+                notice = L("无法读取所选图片")
                 return
             }
             onImage(variant, image, applyToAll)
@@ -558,14 +558,14 @@ struct AppearanceVariantCard: View {
     private func autoGenerate(_ variant: AppearanceVariant) {
         notice = nil
         guard let source = rendition.image else {
-            notice = "这个图标没有可用的像素数据"
+            notice = L("这个图标没有可用的像素数据")
             return
         }
         let generated = variant == .dark
             ? AppearanceImageFactory.autoDark(from: source)
             : AppearanceImageFactory.autoTinted(from: source)
         guard let generated else {
-            notice = "自动生成失败"
+            notice = L("自动生成失败")
             return
         }
         onImage(variant, UIImage(cgImage: generated), applyToAll)

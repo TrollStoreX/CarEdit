@@ -10,7 +10,7 @@ struct SettingsView: View {
         case terminus
         case caredit
         var id: String { self == .terminus ? "terminus" : "caredit" }
-        var title: String { self == .terminus ? "Terminus 开源协议" : "CarEdit 开源协议" }
+        var title: String { self == .terminus ? L("Terminus 开源协议") : L("CarEdit 开源协议") }
         var resource: (name: String, ext: String?) {
             self == .terminus ? ("LICENSE", "txt") : ("LICENSE", nil)
         }
@@ -39,7 +39,7 @@ struct SettingsView: View {
                         telegramCard
                         aboutCard
                         licenseCard
-                        Text("Made for sideloading · 不收集任何数据")
+                        Text(L("Made for sideloading · 不收集任何数据"))
                             .font(.system(size: 11, design: .rounded))
                             .foregroundStyle(Theme.textTertiary)
                             .padding(.top, 4)
@@ -49,7 +49,7 @@ struct SettingsView: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            .navigationTitle("关于")
+            .navigationTitle(L("关于"))
             .navigationBarTitleDisplayMode(.large)
             .toast($toast)
         }
@@ -65,7 +65,7 @@ struct SettingsView: View {
                     .frame(width: 42, height: 42)
                     .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Telegram 巨魔商店频道")
+                    Text(L("Telegram 巨魔商店频道"))
                         .font(.system(size: 15, weight: .semibold, design: .rounded))
                         .foregroundStyle(Theme.textPrimary)
                     Text("t.me/iOS_TrollStore")
@@ -100,11 +100,11 @@ struct SettingsView: View {
                 Text("CarEdit")
                     .font(.system(size: 21, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
-                Text("版本 \(version) · \(sdk)")
+                Text(String(format: L("版本 %@ · %@"), "\(version)", "\(sdk)"))
                     .font(.system(size: 12, design: .rounded))
                     .foregroundStyle(Theme.textTertiary)
             }
-            Text("iOS 上的 .car 资源目录编辑器：查看、预览、替换图标并直接保存。")
+            Text(L("iOS 上的 .car 资源目录编辑器：查看、预览、替换图标并直接保存。"))
                 .font(.system(size: 12, weight: .regular, design: .rounded))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.textSecondary)
@@ -119,9 +119,9 @@ struct SettingsView: View {
     private var diagnosticsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SectionTitleRow(title: "CoreUI 接口诊断", systemImage: "stethoscope")
+                SectionTitleRow(title: L("CoreUI 接口诊断"), systemImage: "stethoscope")
                 Spacer()
-                Text(CoreUIKit.isAvailable ? "可用" : "不可用")
+                Text(CoreUIKit.isAvailable ? L("可用") : L("不可用"))
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundStyle(CoreUIKit.isAvailable ? Theme.mint : Color.red.opacity(0.9))
                     .padding(.horizontal, 8)
@@ -156,7 +156,7 @@ struct SettingsView: View {
                     .fill(Theme.cardFill.opacity(0.7))
             )
 
-            Text("这些是 iOS 自带的 CoreUI 私有接口。替换「图标 / 图片」类资源需要 CSIGenerator 与 CUIMutableCommonAssetStorage。")
+            Text(L("这些是 iOS 自带的 CoreUI 私有接口。替换「图标 / 图片」类资源需要 CSIGenerator 与 CUIMutableCommonAssetStorage。"))
                 .font(.system(size: 10.5, design: .rounded))
                 .foregroundStyle(Theme.textTertiary)
                 .lineSpacing(2)
@@ -171,20 +171,20 @@ struct SettingsView: View {
         let fileSharing = Bundle.main.object(forInfoDictionaryKey: "UIFileSharingEnabled") as? Bool ?? false
         let inPlace = Bundle.main.object(forInfoDictionaryKey: "LSSupportsOpeningDocumentsInPlace") as? Bool ?? false
         return VStack(alignment: .leading, spacing: 10) {
-            SectionTitleRow(title: "接收诊断", systemImage: "tray.and.arrow.down")
+            SectionTitleRow(title: L("接收诊断"), systemImage: "tray.and.arrow.down")
 
             VStack(spacing: 0) {
-                infoRow("文件共享（UIFileSharingEnabled）", fileSharing ? "开" : "关")
+                infoRow(L("文件共享（UIFileSharingEnabled）"), fileSharing ? L("开") : L("关"))
                 Divider().overlay(Theme.hairline)
-                infoRow("就地打开（OpeningDocumentsInPlace）", inPlace ? "开" : "关")
+                infoRow(L("就地打开（OpeningDocumentsInPlace）"), inPlace ? L("开") : L("关"))
                 Divider().overlay(Theme.hairline)
-                infoRow("最近 openURL", LibraryStore.shared.lastOpenURLDescription)
+                infoRow(L("最近 openURL"), LibraryStore.shared.lastOpenURLDescription)
                 Divider().overlay(Theme.hairline)
-                infoRow("Documents/Inbox", "\(counts.inbox) 个 .car")
+                infoRow("Documents/Inbox", String(format: L("%@ 个 .car"), "\(counts.inbox)"))
                 Divider().overlay(Theme.hairline)
-                infoRow("Documents 根目录", "\(counts.documents) 个 .car")
+                infoRow(L("Documents 根目录"), String(format: L("%@ 个 .car"), "\(counts.documents)"))
                 Divider().overlay(Theme.hairline)
-                infoRow("资料库", "\(counts.library) 个 .car")
+                infoRow(L("资料库"), String(format: L("%@ 个 .car"), "\(counts.library)"))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
@@ -193,7 +193,7 @@ struct SettingsView: View {
                     .fill(Theme.cardFill.opacity(0.7))
             )
 
-            Text("文件共享与就地打开都显示「开」时，文件 App → 浏览 → 我的 iPhone 里才会出现 CarEdit。若分享后「最近 openURL」一直是「尚未收到」，说明 iOS 没把文件交给 CarEdit；可把 .car 拖进 文件 App → 我的 iPhone → CarEdit，回到 App 会自动导入。")
+            Text(L("文件共享与就地打开都显示「开」时，文件 App → 浏览 → 我的 iPhone 里才会出现 CarEdit。若分享后「最近 openURL」一直是「尚未收到」，说明 iOS 没把文件交给 CarEdit；可把 .car 拖进 文件 App → 我的 iPhone → CarEdit，回到 App 会自动导入。"))
                 .font(.system(size: 10.5, design: .rounded))
                 .foregroundStyle(Theme.textTertiary)
                 .lineSpacing(2)
@@ -221,11 +221,11 @@ struct SettingsView: View {
 
     private var usageCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitleRow(title: "怎么用", systemImage: "sparkles")
-            tip("1", "从文件 App 导入 .car；也可以把 .car 拖进 文件 App → 我的 iPhone → CarEdit。")
-            tip("2", "点开文件浏览全部资源，支持搜索与按类型筛选。")
-            tip("3", "点开任一图标 / 图片，用相册里的新图替换，自动写回 .car。")
-            tip("4", "右上角「分享」把改好的 .car 导出，交给签名工具重签或交给其他 App。")
+            SectionTitleRow(title: L("怎么用"), systemImage: "sparkles")
+            tip("1", L("从文件 App 导入 .car；也可以把 .car 拖进 文件 App → 我的 iPhone → CarEdit。"))
+            tip("2", L("点开文件浏览全部资源，支持搜索与按类型筛选。"))
+            tip("3", L("点开任一图标 / 图片，用相册里的新图替换，自动写回 .car。"))
+            tip("4", L("右上角「分享」把改好的 .car 导出，交给签名工具重签或交给其他 App。"))
         }
         .padding(16)
         .glassPanel(cornerRadius: 22)
@@ -249,8 +249,8 @@ struct SettingsView: View {
 
     private var licenseCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionTitleRow(title: "开源许可", systemImage: "doc.text")
-            Text("CarEdit 以 GNU GPL-3.0 授权。\n\n资源目录的解析与写入逻辑基于 Santander 与 SantanderWrappers（MIT License，© Serena）；CoreUI 私有接口声明来自同一 MIT 授权项目。\n\n「已安装 App」的沙盒访问引擎移植自 FilzaJailed27（GPL-3.0）及其内置的 Terminus（GPL-3.0，© The Terminus Team）、libgrabkernel2 与 partial（MIT）。完整许可见 App 内 LICENSE 与 Terminus LICENSE.txt。\n\n图标替换与注销桌面借鉴 huami1314/Facet（GPL-3.0）：分层图标拍平、全图标条目替换、IconServices 缓存失效、深色外观编号约定与 NeoSpring 注销兜底（经 Facet 转引 Nouvborne/Ketamine、rooootdev/neospring 等 GPL-3.0 实现）。")
+            SectionTitleRow(title: L("开源许可"), systemImage: "doc.text")
+            Text(L("CarEdit 以 GNU GPL-3.0 授权。\n\n资源目录的解析与写入逻辑基于 Santander 与 SantanderWrappers（MIT License，© Serena）；CoreUI 私有接口声明来自同一 MIT 授权项目。\n\n「已安装 App」的沙盒访问引擎移植自 FilzaJailed27（GPL-3.0）及其内置的 Terminus（GPL-3.0，© The Terminus Team）、libgrabkernel2 与 partial（MIT）。完整许可见 App 内 LICENSE 与 Terminus LICENSE.txt。\n\n图标替换与注销桌面借鉴 huami1314/Facet（GPL-3.0）：分层图标拍平、全图标条目替换、IconServices 缓存失效、深色外观编号约定与 NeoSpring 注销兜底（经 Facet 转引 Nouvborne/Ketamine、rooootdev/neospring 等 GPL-3.0 实现）。"))
                 .font(.system(size: 11, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(3)
@@ -279,9 +279,9 @@ struct SettingsView: View {
             )
 
             HStack(spacing: 10) {
-                Button("Terminus 协议全文") { licenseSheet = .terminus }
+                Button(L("Terminus 协议全文")) { licenseSheet = .terminus }
                     .buttonStyle(SecondaryGlassButtonStyle())
-                Button("CarEdit 协议全文") { licenseSheet = .caredit }
+                Button(L("CarEdit 协议全文")) { licenseSheet = .caredit }
                     .buttonStyle(SecondaryGlassButtonStyle())
             }
             .padding(.top, 4)
@@ -320,7 +320,7 @@ struct SettingsView: View {
 
     private var creatorCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitleRow(title: "创作者链接", systemImage: "paperplane")
+            SectionTitleRow(title: L("创作者链接"), systemImage: "paperplane")
 
             Button {
                 openURL(creatorURL)
@@ -343,7 +343,7 @@ struct SettingsView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Telegram 巨魔商店")
+                        Text(L("Telegram 巨魔商店"))
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .foregroundStyle(Theme.textPrimary)
                         Text("t.me/iOS_TrollStore")
@@ -386,7 +386,7 @@ struct LicenseTextView: View {
     private var text: String {
         guard let url = Bundle.main.url(forResource: resource.name, withExtension: resource.ext),
               let content = try? String(contentsOf: url, encoding: .utf8) else {
-            return "未能读取协议文件。"
+            return L("未能读取协议文件。")
         }
         return content
     }
@@ -406,7 +406,7 @@ struct LicenseTextView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    Button(L("完成")) { dismiss() }
                 }
             }
         }

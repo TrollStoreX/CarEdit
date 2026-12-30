@@ -60,6 +60,6 @@ enum Respring {
             if kill(pid, SIGKILL) == 0 { return nil }
             return "kill SpringBoard(pid \(pid)) errno \(errno)"
         }
-        return "找不到 SpringBoard 进程（沙盒隐藏了进程列表）"
+        return L("找不到 SpringBoard 进程（沙盒隐藏了进程列表）")
     }
 }

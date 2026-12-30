@@ -33,11 +33,11 @@ struct TerminusLogView: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            .navigationTitle("引擎日志")
+            .navigationTitle(L("引擎日志"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("完成") { dismiss() }
+                    Button(L("完成")) { dismiss() }
                 }
             }
             .toast($toast)
@@ -59,12 +59,12 @@ struct TerminusLogView: View {
                     ProgressView().controlSize(.small).tint(Theme.textSecondary)
                 }
             }
-            infoRow("设备", TerminusSession.deviceSummary)
+            infoRow(L("设备"), TerminusSession.deviceSummary)
             infoRow("App", "CarEdit \(TerminusSession.appVersion)")
-            infoRow("系统支持", TerminusSession.osSupported ? "是（iOS 27.0–27.2.1）" : "否（仅 iOS 27.0–27.2.1）")
+            infoRow(L("系统支持"), TerminusSession.osSupported ? L("是（iOS 27.0–27.2.1）") : L("否（仅 iOS 27.0–27.2.1）"))
             let status = session.statusText.isEmpty ? TerminusController.recordedStatus : session.statusText
             if !status.isEmpty {
-                infoRow("最近状态", status)
+                infoRow(L("最近状态"), status)
             }
         }
         .padding(16)
@@ -91,10 +91,10 @@ struct TerminusLogView: View {
 
     private var stateTitle: String {
         switch session.state {
-        case .idle: return "未运行"
-        case .preparing: return "正在运行…"
-        case .ready: return "访问已开启"
-        case .failed: return "开启失败"
+        case .idle: return L("未运行")
+        case .preparing: return L("正在运行…")
+        case .ready: return L("访问已开启")
+        case .failed: return L("开启失败")
         }
     }
 
@@ -116,24 +116,24 @@ struct TerminusLogView: View {
         HStack(spacing: 10) {
             Button {
                 UIPasteboard.general.string = reportText
-                toast = "已复制全部日志"
+                toast = L("已复制全部日志")
             } label: {
-                Label("复制全文", systemImage: "doc.on.doc")
+                Label(L("复制全文"), systemImage: "doc.on.doc")
             }
             .buttonStyle(SecondaryGlassButtonStyle())
 
             Button {
                 exportReport()
             } label: {
-                Label("导出文件", systemImage: "square.and.arrow.up")
+                Label(L("导出文件"), systemImage: "square.and.arrow.up")
             }
             .buttonStyle(SecondaryGlassButtonStyle())
 
             Button {
                 reports = TerminusSession.savedReports()
-                toast = "已刷新"
+                toast = L("已刷新")
             } label: {
-                Label("刷新", systemImage: "arrow.clockwise")
+                Label(L("刷新"), systemImage: "arrow.clockwise")
             }
             .buttonStyle(SecondaryGlassButtonStyle())
         }
@@ -144,11 +144,11 @@ struct TerminusLogView: View {
     private var logCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("本次日志")
+                Text(L("本次日志"))
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 0)
-                Text("\(reportText.count) 字")
+                Text(String(format: L("%@ 字"), "\(reportText.count)"))
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -170,7 +170,7 @@ struct TerminusLogView: View {
     private var savedReportsCard: some View {
         if !reports.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("已保存的报告（\(reports.count)）")
+                Text(String(format: L("已保存的报告（%@）"), "\(reports.count)"))
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
 
@@ -203,7 +203,7 @@ struct TerminusLogView: View {
                     .padding(.vertical, 2)
                 }
 
-                Text("报告同时保存在 Documents/CarEdit Logs，可通过「文件」App 取走。")
+                Text(L("报告同时保存在 Documents/CarEdit Logs，可通过「文件」App 取走。"))
                     .font(.system(size: 10.5, design: .rounded))
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -224,7 +224,7 @@ struct TerminusLogView: View {
 
     private func exportReport() {
         guard let url = session.exportReport() else {
-            toast = "无法写入日志文件"
+            toast = L("无法写入日志文件")
             return
         }
         reports = TerminusSession.savedReports()

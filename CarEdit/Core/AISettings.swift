@@ -77,7 +77,7 @@ enum AISettings {
         case badResponse(String)
         var errorDescription: String? {
             switch self {
-            case .notConfigured: return "还没设置 AI 接口，请到底栏「设置」里填写接口地址、API Key 和模型名"
+            case .notConfigured: return L("还没设置 AI 接口，请到底栏「设置」里填写接口地址、API Key 和模型名")
             case .badResponse(let message): return message
             }
         }
@@ -92,15 +92,15 @@ enum AISettings {
         let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
-            throw AIError.badResponse("连接失败（HTTP \(code)）：\(snippet(data))")
+            throw AIError.badResponse(String(format: L("连接失败（HTTP %@）：%@"), "\(code)", "\(snippet(data))"))
         }
-        return "连接正常，接口可用"
+        return L("连接正常，接口可用")
     }
 
     /// Sends the light icon to images/edits and returns the generated image.
     static func generateDarkIcon(from light: UIImage) async throws -> UIImage {
         guard isConfigured, let url = endpoint("/images/edits") else { throw AIError.notConfigured }
-        guard let png = light.pngData() else { throw AIError.badResponse("无法编码当前图标") }
+        guard let png = light.pngData() else { throw AIError.badResponse(L("无法编码当前图标")) }
 
         let boundary = "CarEdit-\(UUID().uuidString)"
         var body = Data()
@@ -128,11 +128,11 @@ enum AISettings {
         let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
-            throw AIError.badResponse("生成失败（HTTP \(code)）：\(snippet(data))")
+            throw AIError.badResponse(String(format: L("生成失败（HTTP %@）：%@"), "\(code)", "\(snippet(data))"))
         }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let first = (json["data"] as? [[String: Any]])?.first else {
-            throw AIError.badResponse("接口返回格式无法识别")
+            throw AIError.badResponse(L("接口返回格式无法识别"))
         }
         if let b64 = first["b64_json"] as? String,
            let imageData = Data(base64Encoded: b64),
@@ -143,7 +143,7 @@ enum AISettings {
             let (imageData, _) = try await URLSession.shared.data(from: imageURL)
             if let image = UIImage(data: imageData) { return image }
         }
-        throw AIError.badResponse("接口没有返回图片")
+        throw AIError.badResponse(L("接口没有返回图片"))
     }
 
     private static func snippet(_ data: Data) -> String {

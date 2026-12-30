@@ -47,12 +47,12 @@ struct InstalledAppsView: View {
         }
         .navigationTitle("")
         .toolbar(.hidden, for: .navigationBar)
-        .confirmationDialog("清除全部缓存？", isPresented: $confirmClearCache,
+        .confirmationDialog(L("清除全部缓存？"), isPresented: $confirmClearCache,
                             titleVisibility: .visible) {
-            Button("清除缓存（含原始备份）", role: .destructive) { clearCache() }
-            Button("取消", role: .cancel) {}
+            Button(L("清除缓存（含原始备份）"), role: .destructive) { clearCache() }
+            Button(L("取消"), role: .cancel) {}
         } message: {
-            Text("将删除图标编辑的工作副本、已安装 App 的原始 car 备份、已安装目录缓存和图标缓存。手动导入的 .car 不受影响。\n\n⚠ 原始备份删掉后，已修改的 App 将无法恢复到真正的原始图标；下次修改时会把当前文件当作原始备份存档。")
+            Text(L("将删除图标编辑的工作副本、已安装 App 的原始 car 备份、已安装目录缓存和图标缓存。手动导入的 .car 不受影响。\n\n⚠ 原始备份删掉后，已修改的 App 将无法恢复到真正的原始图标；下次修改时会把当前文件当作原始备份存档。"))
         }
         .navigationDestination(for: InstalledApp.self) { app in
             AppCarsView(app: app, path: $path)
@@ -73,10 +73,10 @@ struct InstalledAppsView: View {
         }
         .onChange(of: cache.lastScanAt) { newValue in
             guard newValue != nil, cache.scanError == nil else { return }
-            toast = "扫描完成：\(cache.apps.count) 个 App"
+            toast = String(format: L("扫描完成：%@ 个 App"), "\(cache.apps.count)")
         }
         .onChange(of: cache.scanError) { newValue in
-            if let newValue { toast = "扫描失败：\(newValue)" }
+            if let newValue { toast = String(format: L("扫描失败：%@"), "\(newValue)") }
         }
     }
 
@@ -84,7 +84,7 @@ struct InstalledAppsView: View {
     /// scroll away instead of pinning to the top.
     private var homeHeader: some View {
         HStack(alignment: .center) {
-            Text("应用图标")
+            Text(L("应用图标"))
                 .font(.system(size: 32, weight: .bold, design: .rounded))
                 .foregroundStyle(Theme.textPrimary)
             Spacer()
@@ -97,7 +97,7 @@ struct InstalledAppsView: View {
                     .frame(width: 40, height: 40)
                     .glassControl(cornerRadius: 20)
             }
-            .accessibilityLabel("清除缓存")
+            .accessibilityLabel(L("清除缓存"))
         }
         .padding(.top, 8)
     }
@@ -108,7 +108,7 @@ struct InstalledAppsView: View {
         InstalledAppsCache.shared.clear()
         AppIconImageProvider.clearAll()
         let freed = Format.bytes(copies.bytes + backups.bytes)
-        toast = "已清除缓存：工作副本 \(copies.count) 个、原始备份 \(backups.count) 个，释放 \(freed)"
+        toast = String(format: L("已清除缓存：工作副本 %@ 个、原始备份 %@ 个，释放 %@"), "\(copies.count)", "\(backups.count)", "\(freed)")
     }
 
     // MARK: Engine card
@@ -134,7 +134,7 @@ struct InstalledAppsView: View {
                     .foregroundStyle(engineTint)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("Terminus 访问引擎")
+                Text(L("Terminus 访问引擎"))
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
                 Text(TerminusSession.deviceSummary)
@@ -164,10 +164,10 @@ struct InstalledAppsView: View {
 
     private var engineBadgeText: String {
         switch session.state {
-        case .idle: return "未开启"
-        case .preparing: return "准备中"
-        case .ready: return "已开启"
-        case .failed: return "失败"
+        case .idle: return L("未开启")
+        case .preparing: return L("准备中")
+        case .ready: return L("已开启")
+        case .failed: return L("失败")
         }
     }
 
@@ -191,10 +191,10 @@ struct InstalledAppsView: View {
 
     private var unsupportedBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("当前系统不在引擎支持范围内")
+            Text(L("当前系统不在引擎支持范围内"))
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
                 .foregroundStyle(Theme.textPrimary)
-            Text("Terminus 只支持 iOS 27.0–27.2.1（build 24Axxx / 24Bxxx）。其它系统无法越过沙盒读取其它 App 的安装目录，请继续用「导入」打开 .car。")
+            Text(L("Terminus 只支持 iOS 27.0–27.2.1（build 24Axxx / 24Bxxx）。其它系统无法越过沙盒读取其它 App 的安装目录，请继续用「导入」打开 .car。"))
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(2)
@@ -203,18 +203,18 @@ struct InstalledAppsView: View {
 
     private var idleBody: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("开启后可以列出 /var/containers/Bundle/Application 里的已安装 App，并把它们包内的 Assets.car 等资源目录复制进 CarEdit 打开。")
+            Text(L("开启后可以列出 /var/containers/Bundle/Application 里的已安装 App，并把它们包内的 Assets.car 等资源目录复制进 CarEdit 打开。"))
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(2)
-            Text("首次开启需要联网下载对应系统的 kernelcache（约 1–3 分钟），期间请保持 CarEdit 在前台；同一次开机内再次使用会直接复用令牌。")
+            Text(L("首次开启需要联网下载对应系统的 kernelcache（约 1–3 分钟），期间请保持 CarEdit 在前台；同一次开机内再次使用会直接复用令牌。"))
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(2)
             Button {
                 session.prepare()
             } label: {
-                Label("开启访问", systemImage: "lock.open")
+                Label(L("开启访问"), systemImage: "lock.open")
             }
             .buttonStyle(PrimaryActionStyle())
             if !session.statusText.isEmpty {
@@ -227,7 +227,7 @@ struct InstalledAppsView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 ProgressView().tint(Theme.textSecondary)
-                Text("正在准备内核访问，请勿离开此页面…")
+                Text(L("正在准备内核访问，请勿离开此页面…"))
                     .font(.system(size: 13, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -239,7 +239,7 @@ struct InstalledAppsView: View {
 
     private var readyBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("本次开机内有效。重新打开 CarEdit 会自动复用令牌，不需要重新运行引擎。")
+            Text(L("本次开机内有效。重新打开 CarEdit 会自动复用令牌，不需要重新运行引擎。"))
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(2)
@@ -248,7 +248,7 @@ struct InstalledAppsView: View {
 
     private func failedBody(_ message: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("开启失败")
+            Text(L("开启失败"))
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
                 .foregroundStyle(Theme.danger)
             Text(message)
@@ -263,7 +263,7 @@ struct InstalledAppsView: View {
                 Button {
                     session.prepare()
                 } label: {
-                    Label("重试", systemImage: "arrow.clockwise")
+                    Label(L("重试"), systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(PrimaryActionStyle())
             }
@@ -271,7 +271,7 @@ struct InstalledAppsView: View {
     }
 
     private var statusFootnote: some View {
-        Text("最近状态：\(session.statusText)")
+        Text(String(format: L("最近状态：%@"), "\(session.statusText)"))
             .font(.system(size: 10.5, design: .monospaced))
             .foregroundStyle(Theme.textTertiary)
             .textSelection(.enabled)
@@ -297,21 +297,21 @@ struct InstalledAppsView: View {
             Button {
                 showLog = true
             } label: {
-                Label("查看日志", systemImage: "doc.text.magnifyingglass")
+                Label(L("查看日志"), systemImage: "doc.text.magnifyingglass")
             }
             .buttonStyle(SecondaryGlassButtonStyle())
 
             Button {
                 exportLog()
             } label: {
-                Label("导出日志", systemImage: "square.and.arrow.up")
+                Label(L("导出日志"), systemImage: "square.and.arrow.up")
             }
             .buttonStyle(SecondaryGlassButtonStyle())
 
             Button {
                 copyLog()
             } label: {
-                Label("复制", systemImage: "doc.on.doc")
+                Label(L("复制"), systemImage: "doc.on.doc")
             }
             .buttonStyle(SecondaryGlassButtonStyle())
         }
@@ -323,7 +323,7 @@ struct InstalledAppsView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.textTertiary)
                 .padding(.top, 1)
-            Text("修改图标会直接写回 App 包，写回前自动备份原始 .car，可随时恢复。只显示 .app 根目录的 Assets.car；列表缓存保存，重启也不自动刷新，点「重新扫描」或下拉才更新。")
+            Text(L("修改图标会直接写回 App 包，写回前自动备份原始 .car，可随时恢复。只显示 .app 根目录的 Assets.car；列表缓存保存，重启也不自动刷新，点「重新扫描」或下拉才更新。"))
                 .font(.system(size: 11, design: .rounded))
                 .foregroundStyle(Theme.textTertiary)
                 .lineSpacing(1.5)
@@ -339,7 +339,7 @@ struct InstalledAppsView: View {
         if isScanning && apps.isEmpty {
             HStack(spacing: 10) {
                 ProgressView().tint(Theme.textSecondary)
-                Text("正在扫描已安装的 App…")
+                Text(L("正在扫描已安装的 App…"))
                     .font(.system(size: 13, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -355,7 +355,7 @@ struct InstalledAppsView: View {
                     .font(.system(size: 12, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
-                Button("重新扫描") { cache.rescan() }
+                Button(L("重新扫描")) { cache.rescan() }
                     .buttonStyle(SecondaryGlassButtonStyle())
             }
             .frame(maxWidth: .infinity)
@@ -367,10 +367,10 @@ struct InstalledAppsView: View {
                 Image(systemName: "shippingbox")
                     .font(.system(size: 30, weight: .light))
                     .foregroundStyle(Theme.textTertiary)
-                Text(query.isEmpty ? "没有找到带 .car 的 App" : "没有匹配的 App")
+                Text(query.isEmpty ? L("没有找到带 .car 的 App") : L("没有匹配的 App"))
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
-                Text(query.isEmpty ? "扫描了 /var/containers/Bundle/Application，其中的 App 包里都没有 .car 文件。" : "换个关键词试试。")
+                Text(query.isEmpty ? L("扫描了 /var/containers/Bundle/Application，其中的 App 包里都没有 .car 文件。") : L("换个关键词试试。"))
                     .font(.system(size: 12, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -381,7 +381,7 @@ struct InstalledAppsView: View {
             .glassPanel(cornerRadius: 22)
         } else {
             HStack {
-                Text("\(filteredApps.count) 个 App · \(totalCars) 个 .car")
+                Text(String(format: L("%@ 个 App · %@ 个 .car"), "\(filteredApps.count)", "\(totalCars)"))
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.textTertiary)
                 Spacer(minLength: 0)
@@ -392,11 +392,11 @@ struct InstalledAppsView: View {
                     if isScanning {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small).tint(Theme.accent)
-                            Text("扫描中…")
+                            Text(L("扫描中…"))
                                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                         }
                     } else {
-                        Label("重新扫描", systemImage: "arrow.clockwise")
+                        Label(L("重新扫描"), systemImage: "arrow.clockwise")
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
                     }
                 }
@@ -421,7 +421,7 @@ struct InstalledAppsView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.textTertiary)
-            TextField("搜索 App 名称或 Bundle ID", text: $query)
+            TextField(L("搜索 App 名称或 Bundle ID"), text: $query)
                 .font(.system(size: 14, design: .rounded))
                 .foregroundStyle(Theme.textPrimary)
                 .autocorrectionDisabled()
@@ -468,9 +468,9 @@ struct InstalledAppsView: View {
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     if app.cars.isEmpty {
-                        MetaLabel(text: "无 Assets.car · 图标不可改")
+                        MetaLabel(text: L("无 Assets.car · 图标不可改"))
                     } else {
-                        MetaLabel(text: "\(app.cars.count) 个 .car")
+                        MetaLabel(text: String(format: L("%@ 个 .car"), "\(app.cars.count)"))
                     }
                     Circle().fill(Theme.textTertiary).frame(width: 2.5, height: 2.5)
                     MetaLabel(text: Format.bytes(app.totalCarSize))
@@ -496,12 +496,12 @@ struct InstalledAppsView: View {
 
     private func copyLog() {
         UIPasteboard.general.string = session.reportTextForCurrentState()
-        toast = "日志已复制到剪贴板"
+        toast = L("日志已复制到剪贴板")
     }
 
     private func exportLog() {
         guard let url = session.exportReport() else {
-            toast = "无法写入日志文件"
+            toast = L("无法写入日志文件")
             return
         }
         SharePresenter.present(url)

@@ -35,7 +35,7 @@ final class LibraryStore: ObservableObject {
     private var originsURL: URL { AppPaths.root.appendingPathComponent(Self.originsFileName) }
 
     init() {
-        lastOpenURLDescription = UserDefaults.standard.string(forKey: Self.lastOpenURLKey) ?? "尚未收到"
+        lastOpenURLDescription = UserDefaults.standard.string(forKey: Self.lastOpenURLKey) ?? L("尚未收到")
         AppPaths.createDirectoriesIfNeeded()
         loadOrigins()
         importPendingFilesIfNeeded()
@@ -120,7 +120,7 @@ final class LibraryStore: ObservableObject {
         }
 
         if let failure, imported == 0 {
-            lastError = "导入失败：\(failure)"
+            lastError = String(format: L("导入失败：%@"), "\(failure)")
         }
         if imported > 0 { refresh() }
         return imported
@@ -143,7 +143,7 @@ final class LibraryStore: ObservableObject {
         guard !candidates.isEmpty else { return }
         let imported = importFiles(at: candidates)
         if imported > 0 {
-            inboxNotice = "已导入 \(imported) 个 .car"
+            inboxNotice = String(format: L("已导入 %@ 个 .car"), "\(imported)")
         }
     }
 
@@ -164,7 +164,7 @@ final class LibraryStore: ObservableObject {
         }
 
         guard url.pathExtension.lowercased() == "car" else {
-            lastError = "只能导入 .car 资源目录文件"
+            lastError = L("只能导入 .car 资源目录文件")
             return
         }
         _ = importFiles(at: [url])
@@ -331,7 +331,7 @@ final class LibraryStore: ObservableObject {
             thumbnails[doc.id] = nil
             refresh()
         } catch {
-            lastError = "删除失败：\(error.localizedDescription)"
+            lastError = String(format: L("删除失败：%@"), "\(error.localizedDescription)")
         }
     }
 
@@ -341,7 +341,7 @@ final class LibraryStore: ObservableObject {
         let safe = trimmed.replacingOccurrences(of: "/", with: "-")
         let destination = doc.url.deletingLastPathComponent().appendingPathComponent(safe).appendingPathExtension("car")
         guard !FileManager.default.fileExists(atPath: destination.path) else {
-            lastError = "已存在同名文件"
+            lastError = L("已存在同名文件")
             return
         }
         do {
@@ -353,7 +353,7 @@ final class LibraryStore: ObservableObject {
             thumbnails[doc.id] = nil
             refresh()
         } catch {
-            lastError = "重命名失败：\(error.localizedDescription)"
+            lastError = String(format: L("重命名失败：%@"), "\(error.localizedDescription)")
         }
     }
 
@@ -363,7 +363,7 @@ final class LibraryStore: ObservableObject {
             try FileManager.default.copyItem(at: doc.url, to: destination)
             refresh()
         } catch {
-            lastError = "复制失败：\(error.localizedDescription)"
+            lastError = String(format: L("复制失败：%@"), "\(error.localizedDescription)")
         }
     }
 }

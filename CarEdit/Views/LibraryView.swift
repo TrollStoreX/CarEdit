@@ -34,9 +34,9 @@ struct LibraryView: View {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .recent: return "最近修改"
-            case .name: return "名称"
-            case .size: return "文件大小"
+            case .recent: return L("最近修改")
+            case .name: return L("名称")
+            case .size: return L("文件大小")
             }
         }
         var symbol: String {
@@ -53,12 +53,12 @@ struct LibraryView: View {
             Group {
                 if mode == .importPage {
                     mainContent
-                        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索 .car 文件")
+                        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("搜索 .car 文件"))
                 } else {
                     mainContent
                 }
             }
-            .navigationTitle(mode == .importPage ? "导入" : "资源目录")
+            .navigationTitle(mode == .importPage ? L("导入") : L("资源目录"))
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: CarDocument.self) { document in
                 CatalogBrowserView(document: document)
@@ -70,44 +70,44 @@ struct LibraryView: View {
             .sheet(item: $activeSheet) { sheet in
                 sheetContent(sheet)
             }
-            .alert("重命名", isPresented: Binding(
+            .alert(L("重命名"), isPresented: Binding(
                 get: { renameTarget != nil },
                 set: { if !$0 { renameTarget = nil } }
             )) {
-                TextField("名称", text: $renameText)
-                Button("取消", role: .cancel) { renameTarget = nil }
-                Button("保存") {
+                TextField(L("名称"), text: $renameText)
+                Button(L("取消"), role: .cancel) { renameTarget = nil }
+                Button(L("保存")) {
                     if let target = renameTarget { library.rename(target, to: renameText) }
                     renameTarget = nil
                 }
             }
             .confirmationDialog(
-                "删除 \(deleteTarget?.displayName ?? "")？",
+                String(format: L("删除 %@？"), "\(deleteTarget?.displayName ?? "")"),
                 isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }),
                 titleVisibility: .visible
             ) {
-                Button("删除", role: .destructive) {
+                Button(L("删除"), role: .destructive) {
                     if let target = deleteTarget { library.delete(target) }
                     deleteTarget = nil
                 }
-                Button("取消", role: .cancel) { deleteTarget = nil }
+                Button(L("取消"), role: .cancel) { deleteTarget = nil }
             } message: {
-                Text("文件将从 App 的资料库中移除，此操作无法撤销。")
+                Text(L("文件将从 App 的资料库中移除，此操作无法撤销。"))
             }
-            .alert("提示", isPresented: Binding(
+            .alert(L("提示"), isPresented: Binding(
                 get: { library.lastError != nil },
                 set: { if !$0 { library.lastError = nil } }
             )) {
-                Button("好", role: .cancel) { library.lastError = nil }
+                Button(L("好"), role: .cancel) { library.lastError = nil }
             } message: {
                 Text(library.lastError ?? "")
             }
-            .confirmationDialog("清除全部缓存？", isPresented: $confirmClearCache,
+            .confirmationDialog(L("清除全部缓存？"), isPresented: $confirmClearCache,
                                 titleVisibility: .visible) {
-                Button("清除缓存（含原始备份）", role: .destructive) { clearCache() }
-                Button("取消", role: .cancel) {}
+                Button(L("清除缓存（含原始备份）"), role: .destructive) { clearCache() }
+                Button(L("取消"), role: .cancel) {}
             } message: {
-                Text("将删除图标编辑的工作副本、已安装 App 的原始 car 备份、已安装目录缓存和图标缓存。手动导入的 .car 不受影响。\n\n⚠ 原始备份删掉后，已修改的 App 将无法恢复到真正的原始图标；下次修改时会把当前文件当作原始备份存档。")
+                Text(L("将删除图标编辑的工作副本、已安装 App 的原始 car 备份、已安装目录缓存和图标缓存。手动导入的 .car 不受影响。\n\n⚠ 原始备份删掉后，已修改的 App 将无法恢复到真正的原始图标；下次修改时会把当前文件当作原始备份存档。"))
             }
             .toast($toast, symbol: "square.and.arrow.down.fill", tint: Theme.mint)
             .onOpenURL { url in
@@ -148,7 +148,7 @@ struct LibraryView: View {
 
     private func handlePickedFiles(_ urls: [URL]) {
         guard !urls.isEmpty else {
-            toast = "没有选择任何文件"
+            toast = L("没有选择任何文件")
             return
         }
         isImporting = true
@@ -157,11 +157,11 @@ struct LibraryView: View {
             let count = library.importFiles(at: urls)
             isImporting = false
             if count > 0 {
-                toast = "已导入 \(count) 个文件"
+                toast = String(format: L("已导入 %@ 个文件"), "\(count)")
             } else if let error = library.lastError {
                 toast = error
             } else {
-                toast = "只能导入 .car 资源目录文件"
+                toast = L("只能导入 .car 资源目录文件")
             }
         }
     }
@@ -171,7 +171,7 @@ struct LibraryView: View {
             Color.black.opacity(0.42).ignoresSafeArea()
             VStack(spacing: 12) {
                 ProgressView().tint(Theme.textSecondary)
-                Text("正在导入…")
+                Text(L("正在导入…"))
                     .font(.system(size: 13, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -252,10 +252,10 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("CAR 资源工作台")
+                    Text(L("CAR 资源工作台"))
                         .font(.system(size: 20, weight: .bold, design: .rounded))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("浏览、替换并导出 .car 资源目录")
+                    Text(L("浏览、替换并导出 .car 资源目录"))
                         .font(.system(size: 13, weight: .regular, design: .rounded))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -263,16 +263,16 @@ struct LibraryView: View {
                 Button {
                     activeSheet = .importer
                 } label: {
-                    Label("导入", systemImage: "plus")
+                    Label(L("导入"), systemImage: "plus")
                 }
                 .buttonStyle(PrimaryActionStyle())
                 .fixedSize()
             }
 
             HStack(spacing: 0) {
-                statItem(value: "\(visibleDocuments.count)", title: "个文件")
+                statItem(value: "\(visibleDocuments.count)", title: L("个文件"))
                 divider
-                statItem(value: Format.bytes(totalSize), title: "总占用")
+                statItem(value: Format.bytes(totalSize), title: L("总占用"))
                 divider
                 statItem(value: "26", title: "Liquid Glass")
             }
@@ -284,8 +284,8 @@ struct LibraryView: View {
 
     private var howToCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitleRow(title: "导入方式", systemImage: "square.and.arrow.down")
-            Text("点上方「导入」从文件 App 选择 .car 文件；也可以在其他 App 里把 .car 分享到 CarEdit，或把文件放进 CarEdit 的 Documents 文件夹。导入的 .car 只在导入页面显示。")
+            SectionTitleRow(title: L("导入方式"), systemImage: "square.and.arrow.down")
+            Text(L("点上方「导入」从文件 App 选择 .car 文件；也可以在其他 App 里把 .car 分享到 CarEdit，或把文件放进 CarEdit 的 Documents 文件夹。导入的 .car 只在导入页面显示。"))
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(3)
@@ -310,7 +310,7 @@ struct LibraryView: View {
             } else {
                 Button {
                     let v = ProcessInfo.processInfo.operatingSystemVersion
-                    toast = "仅 iOS 27.0 - 27.2.1 可用，当前系统 iOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
+                    toast = String(format: L("仅 iOS 27.0 - 27.2.1 可用，当前系统 iOS %@.%@.%@"), "\(v.majorVersion)", "\(v.minorVersion)", "\(v.patchVersion)")
                 } label: {
                     installedAppsEntryLabel
                 }
@@ -331,10 +331,10 @@ struct LibraryView: View {
                     .foregroundStyle(Theme.accent)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("修改已安装应用图标")
+                Text(L("修改已安装应用图标"))
                     .font(.system(size: 18, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
-                Text("直接读取修改应用 .car 包内的资源目录（iOS 27.0 - iOS 27.2.1）")
+                Text(L("直接读取修改应用 .car 包内的资源目录（iOS 27.0 - iOS 27.2.1）"))
                     .font(.system(size: 12, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
@@ -385,11 +385,11 @@ struct LibraryView: View {
             }
             .padding(.top, 8)
 
-            Text("还没有 .car 文件")
+            Text(L("还没有 .car 文件"))
                 .font(.system(size: 19, weight: .semibold, design: .rounded))
                 .foregroundStyle(Theme.textPrimary)
 
-            Text("从文件 App 导入，或用 AirDrop 发进来。\n导入后即可预览、替换图标并保存。")
+            Text(L("从文件 App 导入，或用 AirDrop 发进来。\n导入后即可预览、替换图标并保存。"))
                 .font(.system(size: 13, weight: .regular, design: .rounded))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.textSecondary)
@@ -398,7 +398,7 @@ struct LibraryView: View {
             Button {
                 activeSheet = .importer
             } label: {
-                Label("选择 .car 文件", systemImage: "folder.badge.plus")
+                Label(L("选择 .car 文件"), systemImage: "folder.badge.plus")
             }
             .buttonStyle(PrimaryActionStyle())
             .padding(.top, 2)
@@ -422,10 +422,10 @@ struct LibraryView: View {
                     .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(Theme.amber.opacity(0.14)))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("清除缓存")
+                    Text(L("清除缓存"))
                         .font(.system(size: 15, weight: .semibold, design: .rounded))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("工作副本 · 原始 car 备份 · 目录与图标缓存")
+                    Text(L("工作副本 · 原始 car 备份 · 目录与图标缓存"))
                         .font(.system(size: 11.5, design: .rounded))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -447,7 +447,7 @@ struct LibraryView: View {
         InstalledAppsCache.shared.clear()
         AppIconImageProvider.clearAll()
         let freed = Format.bytes(copies.bytes + backups.bytes)
-        toast = "已清除缓存：工作副本 \(copies.count) 个、原始备份 \(backups.count) 个，释放 \(freed)"
+        toast = String(format: L("已清除缓存：工作副本 %@ 个、原始备份 %@ 个，释放 %@"), "\(copies.count)", "\(backups.count)", "\(freed)")
     }
 
     private var telegramEntry: some View {
@@ -459,7 +459,7 @@ struct LibraryView: View {
                     .frame(width: 42, height: 42)
                     .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Telegram 巨魔商店频道")
+                    Text(L("Telegram 巨魔商店频道"))
                         .font(.system(size: 15, weight: .semibold, design: .rounded))
                         .foregroundStyle(Theme.textPrimary)
                     Text("t.me/iOS_TrollStore")
@@ -482,7 +482,7 @@ struct LibraryView: View {
         HStack(spacing: 8) {
             Image(systemName: "info.circle")
                 .font(.system(size: 11, weight: .semibold))
-            Text("文件保存在本机 App 内，不会上传。修改前建议先导出一份原始 .car 备份。")
+            Text(L("文件保存在本机 App 内，不会上传。修改前建议先导出一份原始 .car 备份。"))
                 .font(.system(size: 11, design: .rounded))
                 .lineSpacing(2)
         }
@@ -542,21 +542,21 @@ struct LibraryView: View {
         Button {
             SharePresenter.present(document.url)
         } label: {
-            Label("分享 / 导出 .car", systemImage: "square.and.arrow.up")
+            Label(L("分享 / 导出 .car"), systemImage: "square.and.arrow.up")
         }
 
         Button {
             renameTarget = document
             renameText = document.displayName
         } label: {
-            Label("重命名", systemImage: "pencil")
+            Label(L("重命名"), systemImage: "pencil")
         }
 
         Button {
             library.duplicate(document)
-            toast = "已复制一份"
+            toast = L("已复制一份")
         } label: {
-            Label("复制副本", systemImage: "doc.on.doc")
+            Label(L("复制副本"), systemImage: "doc.on.doc")
         }
 
         Divider()
@@ -564,7 +564,7 @@ struct LibraryView: View {
         Button(role: .destructive) {
             deleteTarget = document
         } label: {
-            Label("删除", systemImage: "trash")
+            Label(L("删除"), systemImage: "trash")
         }
     }
 
@@ -575,7 +575,7 @@ struct LibraryView: View {
         if mode == .importPage {
         ToolbarItem(placement: .navigationBarTrailing) {
             Menu {
-                Picker("排序", selection: $sortOrder) {
+                Picker(L("排序"), selection: $sortOrder) {
                     ForEach(SortOrder.allCases) { order in
                         Label(order.title, systemImage: order.symbol).tag(order)
                     }
@@ -584,9 +584,9 @@ struct LibraryView: View {
                 Button {
                     library.importPendingFilesIfNeeded()
                     library.refresh()
-                    toast = "已刷新"
+                    toast = L("已刷新")
                 } label: {
-                    Label("刷新", systemImage: "arrow.clockwise")
+                    Label(L("刷新"), systemImage: "arrow.clockwise")
                 }
             } label: {
                 Image(systemName: "arrow.up.arrow.down.circle")

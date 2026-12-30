@@ -7,7 +7,7 @@ enum AppIconSlot: String {
     case light
     case dark
 
-    var title: String { self == .light ? "浅色图标" : "深色图标" }
+    var title: String { self == .light ? L("浅色图标") : L("深色图标") }
 }
 
 /// Snapshot of an app's icon as it currently looks in its bundle.
@@ -190,7 +190,7 @@ enum AppIconInspector {
             dark: AppIconSnapshot.Slot(
                 image: darkImage,
                 renditionName: targets.dark?.name,
-                sizeText: targets.dark.map(sizeText) ?? "无深色图标"
+                sizeText: targets.dark.map(sizeText) ?? L("无深色图标")
             ),
             darkSource: targets.darkProvided ? .provided : .systemGenerated,
             hasLayeredIcon: catalog.hasLayeredIcon(iconName: iconName)

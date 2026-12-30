@@ -122,7 +122,7 @@ final class CatalogService {
     func replace(_ rendition: Rendition, in catalog: AssetCatalog, fileURL: URL, with image: UIImage,
                  completion: @escaping (Result<Void, Error>) -> Void) {
         guard let cgImage = image.cgImage else {
-            completion(.failure(StringError("无法读取所选图片")))
+            completion(.failure(StringError(L("无法读取所选图片"))))
             return
         }
         queue.async {
@@ -146,7 +146,7 @@ final class CatalogService {
                               in catalog: AssetCatalog, fileURL: URL, with image: UIImage,
                               completion: @escaping (Result<Void, Error>) -> Void) {
         guard let cgImage = image.cgImage else {
-            completion(.failure(StringError("无法读取所选图片")))
+            completion(.failure(StringError(L("无法读取所选图片"))))
             return
         }
         queue.async {
@@ -170,7 +170,7 @@ final class CatalogService {
                                      in catalog: AssetCatalog, fileURL: URL, with image: UIImage,
                                      completion: @escaping (Result<Int, Error>) -> Void) {
         guard let cgImage = image.cgImage else {
-            completion(.failure(StringError("无法读取所选图片")))
+            completion(.failure(StringError(L("无法读取所选图片"))))
             return
         }
         queue.async {
@@ -195,7 +195,7 @@ final class CatalogService {
     func replaceBaseIcon(of rendition: Rendition, iconName: String? = nil, in catalog: AssetCatalog, fileURL: URL,
                          with image: UIImage, completion: @escaping (Result<Int, Error>) -> Void) {
         guard let cgImage = image.cgImage else {
-            completion(.failure(StringError("无法读取所选图片")))
+            completion(.failure(StringError(L("无法读取所选图片"))))
             return
         }
         queue.async {

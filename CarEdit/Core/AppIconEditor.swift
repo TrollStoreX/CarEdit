@@ -56,7 +56,7 @@ enum AppIconEditor {
             DispatchQueue.main.async {
                 let library = LibraryStore.shared
                 guard let doc = library.registerImportedFile(at: libraryURL) else {
-                    completion(.failure(StringError("无法在资料库里登记这份副本")))
+                    completion(.failure(StringError(L("无法在资料库里登记这份副本"))))
                     return
                 }
                 // Always refresh the origin: after the target app updates,
@@ -79,7 +79,7 @@ enum AppIconEditor {
                         completion(.failure(error))
                     case .success(let catalog):
                         guard let targets = AppIconInspector.targets(in: catalog, iconName: iconName) else {
-                            completion(.failure(StringError("这份 .car 里找不到图标资源")))
+                            completion(.failure(StringError(L("这份 .car 里找不到图标资源"))))
                             return
                         }
                         let done: (Result<Int, Error>) -> Void = { result in

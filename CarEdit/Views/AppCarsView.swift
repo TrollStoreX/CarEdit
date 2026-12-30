@@ -58,7 +58,7 @@ struct AppCarsView: View {
                     }
                 }
                 .disabled(isRefreshing)
-                .accessibilityLabel("刷新 .car 列表")
+                .accessibilityLabel(L("刷新 .car 列表"))
             }
         }
     }
@@ -74,22 +74,22 @@ struct AppCarsView: View {
                         .font(.system(size: 18, weight: .bold, design: .rounded))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
-                    Text(app.bundleID.isEmpty ? "未知 Bundle ID" : app.bundleID)
+                    Text(app.bundleID.isEmpty ? L("未知 Bundle ID") : app.bundleID)
                         .font(.system(size: 11.5, design: .rounded))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                         .textSelection(.enabled)
                     if !app.version.isEmpty {
-                        MetaLabel(text: "版本 \(app.version)\(app.build.isEmpty ? "" : " (\(app.build))")")
+                        MetaLabel(text: String(format: L("版本 %@%@"), "\(app.version)", "\(app.build.isEmpty ? "" : " (\(app.build))")"))
                     }
                 }
                 Spacer(minLength: 0)
             }
 
             HStack(spacing: 0) {
-                statItem(value: Format.bytes(cars.reduce(0) { $0 + $1.size }), title: "总大小")
+                statItem(value: Format.bytes(cars.reduce(0) { $0 + $1.size }), title: L("总大小"))
                 divider
-                statItem(value: app.version.isEmpty ? "—" : app.version, title: "版本")
+                statItem(value: app.version.isEmpty ? "—" : app.version, title: L("版本"))
             }
 
             Text(app.bundleURL.path)
@@ -130,7 +130,7 @@ struct AppCarsView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.accent)
                 .padding(.top, 1)
-            Text("在上方图标卡片里选图会直接修改 App 包内的图标，并自动备份原始 .car，可随时恢复。点按下方 .car 是复制到资料库打开编辑，改完需手动写回。")
+            Text(L("在上方图标卡片里选图会直接修改 App 包内的图标，并自动备份原始 .car，可随时恢复。点按下方 .car 是复制到资料库打开编辑，改完需手动写回。"))
                 .font(.system(size: 11.5, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(1.5)
@@ -172,7 +172,7 @@ struct AppCarsView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.textTertiary)
-            TextField("搜索 .car 文件名或目录", text: $query)
+            TextField(L("搜索 .car 文件名或目录"), text: $query)
                 .font(.system(size: 14, design: .rounded))
                 .foregroundStyle(Theme.textPrimary)
                 .autocorrectionDisabled()
@@ -208,7 +208,7 @@ struct AppCarsView: View {
                 Image(systemName: "shippingbox")
                     .font(.system(size: 30, weight: .light))
                     .foregroundStyle(Theme.textTertiary)
-                Text(query.isEmpty ? "这个 App 里没有 .car 文件" : "没有匹配的 .car")
+                Text(query.isEmpty ? L("这个 App 里没有 .car 文件") : L("没有匹配的 .car"))
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
             }
@@ -268,12 +268,12 @@ struct AppCarsView: View {
             Button {
                 shareCar(car)
             } label: {
-                Label("分享到其他软件", systemImage: "square.and.arrow.up")
+                Label(L("分享到其他软件"), systemImage: "square.and.arrow.up")
             }
             Button {
                 exportToWorkbench(car)
             } label: {
-                Label("导出到工作台", systemImage: "tray.and.arrow.down")
+                Label(L("导出到工作台"), systemImage: "tray.and.arrow.down")
             }
         }
     }
@@ -290,7 +290,7 @@ struct AppCarsView: View {
                 DispatchQueue.main.async { SharePresenter.present(destination) }
             } catch {
                 DispatchQueue.main.async {
-                    errorText = "导出失败：\(error.localizedDescription)"
+                    errorText = String(format: L("导出失败：%@"), "\(error.localizedDescription)")
                 }
             }
         }
@@ -305,14 +305,14 @@ struct AppCarsView: View {
                 let destination = try LibraryStore.copyCarFromApp(car.url, preferredName: preferred)
                 DispatchQueue.main.async {
                     if library.registerImportedFile(at: destination) != nil {
-                        toast = "已导出到工作台：\(destination.lastPathComponent)"
+                        toast = String(format: L("已导出到工作台：%@"), "\(destination.lastPathComponent)")
                     } else {
-                        errorText = "已复制，但无法登记这个文件：\(destination.lastPathComponent)"
+                        errorText = String(format: L("已复制，但无法登记这个文件：%@"), "\(destination.lastPathComponent)")
                     }
                 }
             } catch {
                 DispatchQueue.main.async {
-                    errorText = "导出失败：\(error.localizedDescription)"
+                    errorText = String(format: L("导出失败：%@"), "\(error.localizedDescription)")
                 }
             }
         }
@@ -323,7 +323,7 @@ struct AppCarsView: View {
         if importingID == car.id {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small).tint(Theme.textSecondary)
-                Text("复制中")
+                Text(L("复制中"))
                     .font(.system(size: 11, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -331,13 +331,13 @@ struct AppCarsView: View {
             HStack(spacing: 4) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(Theme.mint)
-                Text("已复制")
+                Text(L("已复制"))
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.mint)
             }
         } else {
             HStack(spacing: 5) {
-                Text("复制并打开")
+                Text(L("复制并打开"))
                     .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .bold))
@@ -380,7 +380,7 @@ struct AppCarsView: View {
                 DispatchQueue.main.async {
                     importingID = nil
                     guard let document = library.registerImportedFile(at: destination) else {
-                        errorText = "已复制到资料库，但无法登记这个文件：\(destination.lastPathComponent)"
+                        errorText = String(format: L("已复制到资料库，但无法登记这个文件：%@"), "\(destination.lastPathComponent)")
                         return
                     }
                     library.setOrigin(AppCarOrigin(
@@ -394,7 +394,7 @@ struct AppCarsView: View {
             } catch {
                 DispatchQueue.main.async {
                     importingID = nil
-                    errorText = "复制失败：\(error.localizedDescription)"
+                    errorText = String(format: L("复制失败：%@"), "\(error.localizedDescription)")
                 }
             }
         }

@@ -28,7 +28,7 @@ struct AppSettingsView: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            .navigationTitle("设置")
+            .navigationTitle(L("设置"))
             .navigationBarTitleDisplayMode(.large)
             .toast($toast)
             .sheet(isPresented: $showLog) {
@@ -41,19 +41,19 @@ struct AppSettingsView: View {
 
     private var aiCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitleRow(title: "AI 接口（生成深色图标）", systemImage: "sparkles")
+            SectionTitleRow(title: L("AI 接口（生成深色图标）"), systemImage: "sparkles")
 
-            field("接口地址", text: $baseURL, placeholder: "https://api.openai.com/v1")
+            field(L("接口地址"), text: $baseURL, placeholder: "https://api.openai.com/v1")
             field("API Key", text: $apiKey, placeholder: "sk-…", secure: true)
-            field("模型名", text: $model, placeholder: "gpt-image-1")
+            field(L("模型名"), text: $model, placeholder: "gpt-image-1")
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("提示词")
+                    Text(L("提示词"))
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(Theme.textSecondary)
                     Spacer()
-                    Button("恢复默认") {
+                    Button(L("恢复默认")) {
                         prompt = AISettings.defaultPrompt
                         save()
                     }
@@ -71,9 +71,9 @@ struct AppSettingsView: View {
             HStack(spacing: 10) {
                 Button {
                     save()
-                    toast = "已保存"
+                    toast = L("已保存")
                 } label: {
-                    Label("保存", systemImage: "checkmark")
+                    Label(L("保存"), systemImage: "checkmark")
                 }
                 .buttonStyle(PrimaryActionStyle())
 
@@ -84,14 +84,14 @@ struct AppSettingsView: View {
                     if testing {
                         ProgressView().controlSize(.small)
                     } else {
-                        Label("测试连接", systemImage: "antenna.radiowaves.left.and.right")
+                        Label(L("测试连接"), systemImage: "antenna.radiowaves.left.and.right")
                     }
                 }
                 .buttonStyle(SecondaryGlassButtonStyle())
                 .disabled(testing)
             }
 
-            Text("兼容 OpenAI 格式的图像接口（images/edits）。API Key 只存本机钥匙串；生成时图标会发到你填写的接口。")
+            Text(L("兼容 OpenAI 格式的图像接口（images/edits）。API Key 只存本机钥匙串；生成时图标会发到你填写的接口。"))
                 .font(.system(size: 11, design: .rounded))
                 .foregroundStyle(Theme.textTertiary)
                 .lineSpacing(2)
@@ -147,12 +147,12 @@ struct AppSettingsView: View {
 
     private var logCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitleRow(title: "Terminus 日志", systemImage: "doc.text.magnifyingglass")
+            SectionTitleRow(title: L("Terminus 日志"), systemImage: "doc.text.magnifyingglass")
             HStack(spacing: 10) {
                 Button {
                     showLog = true
                 } label: {
-                    Label("查看日志", systemImage: "doc.text.magnifyingglass")
+                    Label(L("查看日志"), systemImage: "doc.text.magnifyingglass")
                 }
                 .buttonStyle(SecondaryGlassButtonStyle())
 
@@ -160,18 +160,18 @@ struct AppSettingsView: View {
                     if let url = session.exportReport() {
                         SharePresenter.present(url)
                     } else {
-                        toast = "无法写入日志文件"
+                        toast = L("无法写入日志文件")
                     }
                 } label: {
-                    Label("导出日志", systemImage: "square.and.arrow.up")
+                    Label(L("导出日志"), systemImage: "square.and.arrow.up")
                 }
                 .buttonStyle(SecondaryGlassButtonStyle())
 
                 Button {
                     UIPasteboard.general.string = session.reportTextForCurrentState()
-                    toast = "日志已复制到剪贴板"
+                    toast = L("日志已复制到剪贴板")
                 } label: {
-                    Label("复制", systemImage: "doc.on.doc")
+                    Label(L("复制"), systemImage: "doc.on.doc")
                 }
                 .buttonStyle(SecondaryGlassButtonStyle())
             }
