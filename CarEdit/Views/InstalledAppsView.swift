@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 /// Navigation value that pushes the installed-app browser.
 struct InstalledAppsRoute: Hashable {}
@@ -516,6 +517,10 @@ struct AppIconBadge: View {
     let app: InstalledApp
     @Environment(\.colorScheme) private var colorScheme
     @State private var icons: AppIconImageProvider.Icons?
+    /// Bumped when the icon cache is dropped (list refresh, write-back,
+    /// cache clear) so the badge re-reads the icon instead of keeping
+    /// the stale image in its @State.
+    @State private var iconGeneration = 0
 
     private var displayImage: UIImage? {
         guard let icons else { return nil }
@@ -557,8 +562,11 @@ struct AppIconBadge: View {
                 letterBadge
             }
         }
-        .task(id: app.bundleID) {
+        .task(id: "\(app.bundleID)|\(iconGeneration)") {
             icons = await AppIconImageProvider.icons(for: app)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .appIconCacheDidChange)) { _ in
+            iconGeneration += 1
         }
     }
 

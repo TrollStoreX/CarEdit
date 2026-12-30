@@ -49,7 +49,7 @@ static const KRWTemplate kZeroRedirect = {
     "zero_h18_template", 81920,
     "c12e9328a4a7a0c16a402ad9a9706ba77c3a480853ebaab8f4db116c8747b83d",
 };
-static const KRWTemplate kZeroS6 = {
+__unused static const KRWTemplate kZeroS6 = {
     "zero_s6_template", 65536,
     "033b23a9b4f4d9cca3fd2621b0ffca87e0aa706f16e91f66a9d2d991206ff931",
 };
@@ -178,8 +178,15 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
     configured.readSinkHighPlane = layout->readSinkHighPlane;
     configured.writeLowPlane = layout->writeLowPlane;
     configured.writeHighPlane = layout->writeHighPlane;
-    configured.socketCompatible = legacyGeometry &&
+    // [ext] A13 on 27.0.x also gets the socket carrier: the queue it borrows
+    // has the same layout there (checked against the 24A446 kernelcache, and
+    // the carrier itself was shown working on an iPhone 11 Pro with 27.0.1
+    // in wh1te4ever/tfp0_fun). If its setup fails cleanly the session stays
+    // on the ANE carrier; see activatePrimitivesWithError:.
+    configured.socketCompatible =
+        (legacyGeometry || hwxCPUSubtype == 3) &&
         (layout->staticKernelBase >> 40) == 0xffffff;
+    configured.socketOptional = !legacyGeometry;
 
     // The live ANE service supplies the subtype. The exact kernelcache
     // supplies the plane geometry. Together they select one sealed carrier
@@ -188,11 +195,19 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
     const KRWTemplate *zero = &kZeroGeneric;
     switch (hwxCPUSubtype) {
         case 3:
-            if (!legacyGeometry) break;
-            configured.readCarrierKind = KRWReadCarrierNative;
             configured.transientZeroWrite = YES;
-            configured.zeroMapCount = 1;
             configured.cloneArchitecture = "h12";
+            if (!legacyGeometry) {
+                // [ext] 27.0.x on A13. The native H12 graphs have only the
+                // legacy-plane maps, so this geometry takes the generic read
+                // graph and the two-map zero graph through the compiler
+                // clone, which is what release 3.7.3 ran on these phones.
+                configured.zeroMapCount = 2;
+                zero = &kZeroRedirect;
+                break;
+            }
+            configured.readCarrierKind = KRWReadCarrierNative;
+            configured.zeroMapCount = 1;
             read = &kReadH12;
             zero = &kZeroH12;
             break;
@@ -203,9 +218,11 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
             configured.transientZeroWrite = YES;
             configured.zeroMapCount = 2;
             zero = &kZeroRedirect;
+            // [ext] H13 takes the compiler clone on both geometries: handed
+            // to aned directly, its carriers are refused (error 57).
+            configured.cloneArchitecture = "h13";
             if (redirectGeometry) {
                 configured.readCarrierKind = KRWReadCarrierNative;
-                configured.cloneArchitecture = "h13";
                 read = &kReadH13;
             }
             break;
@@ -218,8 +235,16 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
             configured.transientZeroWrite = YES;
             configured.zeroMapCount = 1;
             if (redirectGeometry) {
+                // [ext] The native S6 zero graph loads to completion and
+                // then publishes a growing parser value into the word it
+                // cleared (iPhone15,2 and iPhone15,3 on 24A446), so a word
+                // can never be left at zero. The two-map graph stops at its
+                // post-store reject instead, as it did here in release 3.7.3.
+                // The native read graph is kept: its reads are correct in
+                // the logs of both phones.
+                configured.zeroMapCount = 2;
                 read = &kReadS6;
-                zero = &kZeroS6;
+                zero = &kZeroRedirect;
             }
             break;
         case 7:

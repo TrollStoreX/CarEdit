@@ -98,6 +98,10 @@ final class InstalledAppsCache: ObservableObject {
                 if result.unreadableReason == nil {
                     self.lastScanAt = Date()
                     self.persist()
+                    // The user asked for a fresh list: drop the decoded
+                    // icon cache (memory + disk) so every row reads its
+                    // icon from the bundle again and rewrites the cache.
+                    AppIconImageProvider.clearAll()
                 }
             }
         }
@@ -120,6 +124,8 @@ final class InstalledAppsCache: ObservableObject {
                     )
                     self.persist()
                 }
+                // A refreshed .car list also refreshes this app's icon.
+                AppIconImageProvider.invalidate(bundleID: app.bundleID)
                 completion(fresh)
             }
         }

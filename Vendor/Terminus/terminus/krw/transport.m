@@ -315,10 +315,28 @@ static BOOL KRWDirectLoadClonedModel(
     NSUInteger _sequence;
     BOOL _useCloneTransport;
     BOOL _cloneDialectResolved;
+    BOOL _cloneFallbackTried;  // [ext]
     BOOL _stopReadRetriesAfterObservedStore;
     BOOL _started;
 }
 @end
+
+// [ext] The ANE architecture as aned names it ("h13", "h16", ...), from the
+// device's own report; nil when it does not have that shape.
+static NSString *KRWExtDeviceCloneArchitecture(void) {
+    Class info = NSClassFromString(@"_ANEDeviceInfo");
+    SEL subType = NSSelectorFromString(@"aneSubType");
+    if (![(id)info respondsToSelector:subType]) return nil;
+    NSString *value = ((id (*)(id, SEL))objc_msgSend)((id)info, subType);
+    if (![value isKindOfClass:NSString.class]) return nil;
+    NSString *lower = value.lowercaseString;
+    NSUInteger end = 1;
+    while (end < lower.length &&
+           [lower characterAtIndex:end] >= '0' &&
+           [lower characterAtIndex:end] <= '9') ++end;
+    if (end < 2 || ![lower hasPrefix:@"h"]) return nil;
+    return [lower substringToIndex:end];
+}
 
 @implementation KRWTransport
 
@@ -949,6 +967,42 @@ static BOOL KRWDirectLoadClonedModel(
                     break;
                 }
                 usleep(KRWLoadRetryDelayUS);
+            }
+            // [ext] "Program load failed - operation not permitted (check
+            // entitlements)", code 57, is aned refusing a precompiled model
+            // handed over directly. Switch this session to the compiler
+            // clone once, under the device's own architecture name, and
+            // repeat the load.
+            if (!loaded && !caught && !_cloneFallbackTried &&
+                [loadError.domain isEqualToString:
+                    @"com.apple.appleneuralengine"] &&
+                loadError.code == 57) {
+                _cloneFallbackTried = YES;
+                NSString *architecture = KRWExtDeviceCloneArchitecture();
+                NSData *current = architecture ?
+                    KRWCloneMLIR(architecture, NO) : nil;
+                NSData *legacy = architecture ?
+                    KRWCloneMLIR(architecture, YES) : nil;
+                if (current && legacy &&
+                    [(id)_modelClass respondsToSelector:NSSelectorFromString(
+                        @"modelAtURL:key:mpsConstants:")] &&
+                    [_client respondsToSelector:NSSelectorFromString(
+                        @"compileModel:options:qos:error:")] &&
+                    [_client respondsToSelector:NSSelectorFromString(
+                        @"connectionForLoadingModel:options:")]) {
+                    for (id object in @[url, model, options, data]) {
+                        KRWRemoveHeldObject(_heldObjects, object);
+                    }
+                    [[NSFileManager defaultManager] removeItemAtURL:url
+                                                               error:nil];
+                    _cloneArchitecture = architecture;
+                    _cloneMLIR = current;
+                    _legacyCloneMLIR = legacy;
+                    _cloneDialectResolved = NO;
+                    _useCloneTransport = YES;
+                    return [self loadClonedModelData:data operation:operation
+                                               error:error];
+                }
             }
             KRWModelLoadResult *result = [KRWModelLoadResult new];
             result.loaded = loaded;

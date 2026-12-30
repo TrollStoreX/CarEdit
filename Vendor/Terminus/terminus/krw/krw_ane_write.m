@@ -38,7 +38,9 @@ static BOOL UsesComposedExactWrite(const KRWTarget *target) {
 }
 
 static BOOL UsesH12Carrier(const KRWTarget *target) {
-    return target && target->hwxCPUSubtype == 3;
+    // [ext] The native one-map plan. A13 on 27.0.x runs the generic two-map
+    // plan and has none of the native carrier's special routes.
+    return target && target->hwxCPUSubtype == 3 && target->zeroMapCount == 1;
 }
 
 @interface KRWContext (ANEWritePrivate)
@@ -264,7 +266,9 @@ static BOOL UsesH12Carrier(const KRWTarget *target) {
         _target.zeroMapCount == 1 && !result.exceptionRaised &&
         result.loaded && result.programHandle != 0 &&
         result.numInputs == 10 && result.numOutputs == 1 && !result.loadError;
-    const BOOL h13Completed = _target.hwxCPUSubtype == 4 &&
+    // [ext] Subtype 3 on the two-map plan goes through the same clone.
+    const BOOL h13Completed = (_target.hwxCPUSubtype == 4 ||
+                               _target.hwxCPUSubtype == 3) &&
         _target.zeroMapCount == 2 && !result.exceptionRaised &&
         result.loaded && result.programHandle != 0 && !result.loadError;
     const BOOL confirmedCompleted = _target.acceptsCompletedLoad &&

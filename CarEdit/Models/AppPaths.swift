@@ -8,6 +8,7 @@ import Foundation
 ///     Backups/    original .car backups + originals registry
 ///     Exports/    exported files
 ///     Logs/       diagnostic reports
+///     IconCache/  decoded icons of installed apps (one folder per bundle ID)
 enum AppPaths {
     static var documents: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -42,9 +43,16 @@ enum AppPaths {
         root.appendingPathComponent("Backups", isDirectory: true)
     }
 
+    /// Decoded home-screen icons of installed apps (a light.png / dark.png
+    /// pair per bundle ID), so the installed-apps list does not have to
+    /// re-parse every app's Assets.car on each launch.
+    static var iconCache: URL {
+        root.appendingPathComponent("IconCache", isDirectory: true)
+    }
+
     static func createDirectoriesIfNeeded() {
         migrateLegacyLayoutIfNeeded()
-        for url in [root, library, exports, inbox, logs, backups] {
+        for url in [root, library, exports, inbox, logs, backups, iconCache] {
             try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         }
     }

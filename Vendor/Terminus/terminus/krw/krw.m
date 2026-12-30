@@ -2,6 +2,7 @@
 
 #import "kaslr_slide.h"
 #import "grabkernel.h"
+#import "utils.h"  // [ext] grabkernel_last_error
 
 #import <CommonCrypto/CommonDigest.h>
 #import <errno.h>
@@ -418,13 +419,28 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     [self emit:[NSString stringWithFormat:
         @"KASLR downloading exact %@/%@ kernelcache (board=%@)",
         machine, build, board]];
-    [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
-    BOOL downloaded = grab_kernelcache_for(os, build, machine, board, url.path);
+    // [ext] One retry, and the reason for a failure goes to the log.
+    BOOL downloaded = NO;
     NSNumber *size = nil;
-    [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
-    if (!downloaded || size.unsignedLongLongValue < (1ULL << 20)) {
+    NSString *reason = nil;
+    for (unsigned attempt = 0; attempt < 2 && !downloaded; ++attempt) {
+        if (attempt) sleep(2);
         [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
-        [self emit:@"KASLR kernelcache download failed"];
+        downloaded = grab_kernelcache_for(os, build, machine, board, url.path);
+        size = nil;
+        [url removeAllCachedResourceValues];
+        [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+        if (downloaded && size.unsignedLongLongValue < (1ULL << 20)) {
+            downloaded = NO;
+            reason = @"the downloaded image is truncated";
+        } else if (!downloaded) {
+            reason = grabkernel_last_error();
+        }
+    }
+    if (!downloaded) {
+        [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+        [self emit:[NSString stringWithFormat:
+            @"KASLR kernelcache download failed: %@", reason ?: @"unknown"]];
         return NO;
     }
     [url setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
@@ -783,7 +799,9 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     self.runtimeKernelBase = base;
     self.scratchAddress = scratch;
     self.ready = YES;
-    const BOOL isH12 = _target.hwxCPUSubtype == 3;
+    // [ext] Only the native one-map H12 plan needs the exact-write graph.
+    const BOOL isH12 = _target.hwxCPUSubtype == 3 &&
+        _target.zeroMapCount == 1;
     const BOOL usesComposedExact = _target.transientZeroWrite;
     if (usesComposedExact && !isH12) {
         // These plans use a validated zero carrier followed by the
@@ -819,6 +837,22 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
     NSError *carrierError = nil;
     if (![self openStableSocketCarrierWithError:&carrierError]) {
+        // [ext] Where the socket carrier is optional, a setup that failed
+        // and put everything back leaves the ANE carrier usable.
+        NSString *why = carrierError.localizedDescription ?: @"";
+        const BOOL unclean = [why containsString:@"cleanup"] ||
+            [why containsString:@"restore failed"] ||
+            [why containsString:@"retained"];
+        if (_target.socketOptional && !unclean &&
+            ![self isStableSocketCarrierActive]) {
+            [self emit:[NSString stringWithFormat:
+                @"KRW socket carrier unavailable (%@); staying on ANE", why]];
+            _target.socketCompatible = NO;
+            _lastError = @"";
+            [self selectRuntimePrimitives];
+            [self emit:@"KRW carrier selected: ANE"];
+            return YES;
+        }
         if (error) *error = carrierError;
         return NO;
     }

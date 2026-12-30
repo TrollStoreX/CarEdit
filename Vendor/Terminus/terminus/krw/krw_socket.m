@@ -1,4 +1,5 @@
 #import "krw_internal.h"
+#import "krw_ext.h"
 
 #import <errno.h>
 #import <limits.h>
@@ -512,6 +513,9 @@ typedef struct {
                     operationError.localizedDescription ?: @"unknown"];
                 break;
             }
+            // [ext] A two-map load can return before its store is visible;
+            // the send below must find the new tail.
+            if (_target.zeroMapCount == 2) KRWExtSettleAsyncStores(1200);
             uint64_t installQueue[6];
             memcpy(installQueue, savedQueue, sizeof(installQueue));
             for (unsigned link = 3; link < 6; ++link)

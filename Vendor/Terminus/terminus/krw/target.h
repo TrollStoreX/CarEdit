@@ -21,6 +21,8 @@ typedef struct {
     BOOL transientZeroWrite;
     // The stable socket path currently accepts only 39-bit kernel pointers.
     BOOL socketCompatible;
+    // [ext] A failed, fully cleaned-up socket setup falls back to ANE.
+    BOOL socketOptional;
     // Some confirmed carriers return a live program after their mapped store.
     BOOL acceptsCompletedLoad;
     // Native and generic read models have different PlanarMap graph shapes.
