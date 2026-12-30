@@ -577,6 +577,7 @@ struct IconReplaceSheet: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var pickedImage: UIImage?
     @State private var notice: String?
+    @State private var generating = false
 
     private var currentImage: UIImage? {
         slot == .light ? snapshot.light.image : snapshot.dark.image
@@ -681,9 +682,9 @@ struct IconReplaceSheet: View {
 
             if slot == .dark {
                 Button {
-                    autoDark()
+                    localDark()
                 } label: {
-                    Label("用亮色图标自动生成深色版", systemImage: "wand.and.stars")
+                    Label("本地抠图生成深色图标", systemImage: "scissors")
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity)
@@ -692,6 +693,35 @@ struct IconReplaceSheet: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+            }
+
+            if slot == .dark {
+                Button {
+                    aiDark()
+                } label: {
+                    if generating {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("AI 生成中…")
+                        }
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .glassControl(cornerRadius: 23)
+                        .contentShape(Capsule())
+                    } else {
+                        Label("AI 生成深色图标", systemImage: "sparkles")
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .glassControl(cornerRadius: 23)
+                            .contentShape(Capsule())
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(generating)
             }
 
             Text(explanation)
@@ -727,13 +757,33 @@ struct IconReplaceSheet: View {
         }
     }
 
-    private func autoDark() {
+    /// Local matting: lift the subject out of the light icon and
+    /// composite it on a deep-gray gradient.
+    private func localDark() {
         notice = nil
-        guard let light = snapshot.light.image, let cg = light.cgImage,
-              let dark = AppearanceImageFactory.autoDark(from: cg) else {
-            notice = "无法从亮色图标生成深色版"
+        guard let light = snapshot.light.image,
+              let dark = DarkIconComposer.compose(from: light) else {
+            notice = "抠图失败，这个图标可能没有明确主体，试试 AI 生成或相册选图"
             return
         }
-        pickedImage = UIImage(cgImage: dark)
+        pickedImage = dark
+    }
+
+    /// AI generation through the user-configured image API (设置 tab).
+    private func aiDark() {
+        notice = nil
+        guard let light = snapshot.light.image else {
+            notice = "读不到当前浅色图标"
+            return
+        }
+        generating = true
+        Task { @MainActor in
+            defer { generating = false }
+            do {
+                pickedImage = try await AISettings.generateDarkIcon(from: light)
+            } catch {
+                notice = error.localizedDescription
+            }
+        }
     }
 }

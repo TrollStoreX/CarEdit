@@ -29,6 +29,7 @@ struct InstalledAppsView: View {
             AuroraBackground()
             ScrollView {
                 VStack(spacing: 14) {
+                    homeHeader
                     engineCard
                     if session.isPrepared {
                         appSection
@@ -44,18 +45,8 @@ struct InstalledAppsView: View {
                 if session.isPrepared { cache.rescan() }
             }
         }
-        .navigationTitle("修改应用图标")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    confirmClearCache = true
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .accessibilityLabel("清除缓存")
-            }
-        }
+        .navigationTitle("")
+        .toolbar(.hidden, for: .navigationBar)
         .confirmationDialog("清除全部缓存？", isPresented: $confirmClearCache,
                             titleVisibility: .visible) {
             Button("清除缓存（含原始备份）", role: .destructive) { clearCache() }
@@ -89,6 +80,28 @@ struct InstalledAppsView: View {
         }
     }
 
+    /// Title + clear-cache live inside the scroll content so they
+    /// scroll away instead of pinning to the top.
+    private var homeHeader: some View {
+        HStack(alignment: .center) {
+            Text("应用图标")
+                .font(.system(size: 32, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.textPrimary)
+            Spacer()
+            Button {
+                confirmClearCache = true
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 40, height: 40)
+                    .glassControl(cornerRadius: 20)
+            }
+            .accessibilityLabel("清除缓存")
+        }
+        .padding(.top, 8)
+    }
+
     private func clearCache() {
         let copies = LibraryStore.shared.clearWorkingCopies()
         let backups = AppBundleWriter.shared.clearAllBackups()
@@ -104,9 +117,6 @@ struct InstalledAppsView: View {
         VStack(alignment: .leading, spacing: 14) {
             engineHeader
             engineBody
-            if TerminusSession.osSupported {
-                readOnlyNote
-            }
         }
         .padding(16)
         .glassPanel(cornerRadius: 24)
@@ -188,7 +198,6 @@ struct InstalledAppsView: View {
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(2)
-            logButtons
         }
     }
 
@@ -211,7 +220,6 @@ struct InstalledAppsView: View {
             if !session.statusText.isEmpty {
                 statusFootnote
             }
-            logButtons
         }
     }
 
@@ -226,24 +234,15 @@ struct InstalledAppsView: View {
             if !session.liveTail.isEmpty {
                 liveLogBox
             }
-            logButtons
         }
     }
 
     private var readyBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark.shield.fill")
-                    .foregroundStyle(Theme.mint)
-                Text("已开启 · 可以读取 App 包内容")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.textPrimary)
-            }
             Text("本次开机内有效。重新打开 CarEdit 会自动复用令牌，不需要重新运行引擎。")
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(2)
-            logButtons
         }
     }
 
@@ -268,7 +267,6 @@ struct InstalledAppsView: View {
                 }
                 .buttonStyle(PrimaryActionStyle())
             }
-            logButtons
         }
     }
 

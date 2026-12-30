@@ -21,6 +21,11 @@ struct RootView: View {
                     Label("导入", systemImage: "square.and.arrow.down")
                 }
 
+            AppSettingsView()
+                .tabItem {
+                    Label("设置", systemImage: "gearshape.fill")
+                }
+
             SettingsView()
                 .tabItem {
                     Label("关于", systemImage: "info.circle.fill")
