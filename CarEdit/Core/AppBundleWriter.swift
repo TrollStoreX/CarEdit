@@ -10,6 +10,9 @@ struct AppBackupInfo: Codable, Hashable, Identifiable {
     var originalOwner: UInt32
     var originalGroup: UInt32
     var originalMode: UInt16
+    /// App version (CFBundleShortVersionString) when the backup was
+    /// taken. Optional for pre-v1.8.32 records.
+    var appVersion: String?
 
     var id: String { fileName }
     var fileURL: URL { AppPaths.backups.appendingPathComponent(fileName) }
@@ -191,12 +194,39 @@ final class AppBundleWriter {
     /// Returns the recorded original for `bundleID`, creating and
     /// recording it from the current bundle file only when none exists
     /// yet. An existing record (and its file) is never overwritten.
+    /// App version recorded in the bundle's Info.plist next to the car.
+    private func bundleVersion(forCarPath carPath: String) -> String? {
+        let infoPath = (carPath as NSString).deletingLastPathComponent + "/Info.plist"
+        guard let info = NSDictionary(contentsOfFile: infoPath),
+              let version = info["CFBundleShortVersionString"] as? String,
+              !version.isEmpty else { return nil }
+        return version
+    }
+
     private func ensureOriginalBackup(bundleID: String, appName: String,
                                       destinationPath: String,
                                       owner: UInt32, group: UInt32,
                                       mode: UInt16) throws -> AppBackupInfo {
+        let currentVersion = bundleVersion(forCarPath: destinationPath)
         if let existing = originalBackup(forBundleID: bundleID) {
-            return existing
+            // App updated since the backup: the bundle now holds the new
+            // version's pristine car, and the old backup must never be
+            // restored into it. Archive the old backup aside and record
+            // the current bundle car as the new original.
+            if let recorded = existing.appVersion, let currentVersion,
+               recorded != currentVersion {
+                let fm = FileManager.default
+                let archivedName = "\(existing.fileName).v\(recorded)"
+                try? fm.removeItem(at: AppPaths.backups.appendingPathComponent(archivedName))
+                try? fm.moveItem(at: existing.fileURL,
+                                 to: AppPaths.backups.appendingPathComponent(archivedName))
+                try? fm.removeItem(at: existing.metadataURL)
+                var registry = loadRegistry()
+                registry[bundleID] = nil
+                saveRegistry(registry)
+            } else {
+                return existing
+            }
         }
         let fm = FileManager.default
         let baseName = (destinationPath as NSString).lastPathComponent
@@ -214,7 +244,8 @@ final class AppBundleWriter {
         let info = AppBackupInfo(
             fileName: backupName, carPath: destinationPath, appName: appName,
             bundleID: bundleID, createdAt: Date(),
-            originalOwner: owner, originalGroup: group, originalMode: mode
+            originalOwner: owner, originalGroup: group, originalMode: mode,
+            appVersion: currentVersion
         )
         Self.writeMetadata(info)
         var registry = loadRegistry()

@@ -127,7 +127,12 @@ struct AppIconCard: View {
             Button("取消", role: .cancel) {}
         } message: {
             if let original = originalBackup {
-                Text("会用首次修改前自动备份的原始 \(car?.name ?? ".car")（\(original.fileName)）覆盖 App 包里现在的版本，图标恢复原样，资料库副本也会同步恢复。重启设备后生效。")
+                if let recorded = original.appVersion, !app.version.isEmpty,
+                   recorded != app.version {
+                    Text("⚠ 这份备份是 App \(recorded) 版的原始 car，当前 App 是 \(app.version) 版。把旧版 car 写进新版 App 可能导致图标错乱或 App 打不开。建议先改一次图标，备份会自动刷新为当前版本。")
+                } else {
+                    Text("会用首次修改前自动备份的原始 \(car?.name ?? ".car")（\(original.fileName)）覆盖 App 包里现在的版本，图标恢复原样，资料库副本也会同步恢复。重启设备后生效。")
+                }
             }
         }
         .onAppear { loadSnapshot() }
@@ -737,11 +742,9 @@ struct IconReplaceSheet: View {
 
     private var explanation: String {
         if slot == .dark {
-            return snapshot.darkSource == .systemGenerated
-                ? "这个 App 没有自带深色图标，深色外观是系统根据亮色图标自动生成的（预览为模拟）。点「应用」后会把自定义深色图标写进 .car 覆盖系统生成，修改前自动备份原始 car，恢复后回到系统生成。建议先杀掉目标 App。"
-                : "点「应用」后直接修改已安装 App：替换 App 自带的深色图标（所有尺寸），修改前自动备份原始 car，可随时恢复。建议先杀掉目标 App。"
+            return "本地抠图：调用系统 api，抠出浅色图标主体，贴到深灰渐变底，不联网，但有局限性，只适用简单的图标。\nAI 生成：把浅色图标发到设置里的接口重新绘制。生成后点「应用」写入深色槽位，修改前自动备份原始 car。"
         }
-        return "点「应用」后直接修改已安装 App：替换亮色图标的全部基础尺寸，修改前自动备份原始 car，可随时恢复。深色图标不受影响，建议先杀掉目标 App。"
+        return "点「应用」后直接修改已安装 App：替换浅色图标的全部基础尺寸，修改前自动备份原始 car，可随时恢复。深色图标不受影响，建议先杀掉目标 App。"
     }
 
     private func loadPicked(_ item: PhotosPickerItem) {

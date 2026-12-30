@@ -28,12 +28,12 @@ enum DarkIconComposer {
                                       end: CGPoint(x: 512, y: 1024),
                                       options: [])
             }
-            // Subject centered with ~18% margin, aspect preserved.
-            let inset: CGFloat = 1024 * 0.18
-            let box = CGRect(x: inset, y: inset, width: 1024 - inset * 2, height: 1024 - inset * 2)
-            let scale = min(box.width / subject.size.width, box.height / subject.size.height)
-            let drawn = CGSize(width: subject.size.width * scale,
-                               height: subject.size.height * scale)
+            // The subject image is full-frame (same layout as the
+            // original icon), so draw it at original position/size —
+            // only shrink a touch so edge-touching parts gain margin
+            // instead of being cropped or blown up.
+            let scale: CGFloat = 0.94
+            let drawn = CGSize(width: 1024 * scale, height: 1024 * scale)
             subject.draw(in: CGRect(x: (1024 - drawn.width) / 2,
                                     y: (1024 - drawn.height) / 2,
                                     width: drawn.width, height: drawn.height))
@@ -59,7 +59,7 @@ enum DarkIconComposer {
         }
         do {
             let buffer = try result.generateMaskedImage(
-                ofInstances: result.allInstances, from: handler, croppedToInstancesExtent: true)
+                ofInstances: result.allInstances, from: handler, croppedToInstancesExtent: false)
             let ci = CIImage(cvPixelBuffer: buffer)
             let context = CIContext(options: nil)
             guard let out = context.createCGImage(ci, from: ci.extent) else { return nil }
