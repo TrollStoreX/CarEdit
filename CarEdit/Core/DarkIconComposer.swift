@@ -30,9 +30,8 @@ enum DarkIconComposer {
             }
             // The subject image is full-frame (same layout as the
             // original icon), so draw it at original position/size —
-            // only shrink a touch so edge-touching parts gain margin
-            // instead of being cropped or blown up.
-            let scale: CGFloat = 0.94
+            // 100% original size/position: only the background changes.
+            let scale: CGFloat = 1.0
             let drawn = CGSize(width: 1024 * scale, height: 1024 * scale)
             subject.draw(in: CGRect(x: (1024 - drawn.width) / 2,
                                     y: (1024 - drawn.height) / 2,
@@ -43,10 +42,7 @@ enum DarkIconComposer {
     // MARK: Vision subject lift
 
     private static func visionSubject(from image: UIImage) -> UIImage? {
-        // VNGenerateForegroundInstanceMaskRequest is iOS 17+; the app
-        // targets iOS 16, so gate it and fall back to the flood fill.
-        guard #available(iOS 17.0, *) else { return nil }
-        guard let cg = image.cgImage else { return nil }
+        guard #available(iOS 17.0, *), let cg = image.cgImage else { return nil }
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
         do {
