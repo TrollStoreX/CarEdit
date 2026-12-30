@@ -43,6 +43,9 @@ enum DarkIconComposer {
     // MARK: Vision subject lift
 
     private static func visionSubject(from image: UIImage) -> UIImage? {
+        // VNGenerateForegroundInstanceMaskRequest is iOS 17+; the app
+        // targets iOS 16, so gate it and fall back to the flood fill.
+        guard #available(iOS 17.0, *) else { return nil }
         guard let cg = image.cgImage else { return nil }
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
